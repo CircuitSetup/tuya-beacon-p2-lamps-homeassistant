@@ -1,0 +1,11 @@
+{
+ "host": "127.0.0.1",
+ "port": 1883,
+ "user": "homeassistant",
+ "password": "CHANGE_ME",
+ "bridge_url": "http://127.0.0.1:8099/v1/command",
+ "lamps": {
+  "lamp1": {"name": "Lamp 1", "target": null},
+  "lamp2": {"name": "Lamp 2", "target": "lamp2"}
+ }
+}

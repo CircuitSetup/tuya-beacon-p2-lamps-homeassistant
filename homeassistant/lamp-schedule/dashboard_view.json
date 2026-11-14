@@ -1,0 +1,2913 @@
+{
+ "title": "Lamp schedule",
+ "path": "lamp-schedule",
+ "icon": "mdi:alarm-light",
+ "type": "sections",
+ "max_columns": 3,
+ "sections": [
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 1 · Schedule 1",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s1_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp1_s1_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s1_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s1_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s1_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s1_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp1_s1_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s1_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp1_s1_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp1_s1_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s1_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s1_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s1_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s1_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s1_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s1_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s1_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s1_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s1_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 1 · Schedule 2",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s2_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp1_s2_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s2_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s2_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s2_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s2_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp1_s2_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s2_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp1_s2_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp1_s2_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s2_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s2_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s2_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s2_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s2_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s2_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s2_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s2_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s2_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 1 · Schedule 3",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s3_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp1_s3_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s3_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s3_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s3_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp1_s3_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp1_s3_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp1_s3_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp1_s3_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp1_s3_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s3_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp1_s3_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp1_s3_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp1_s3_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s3_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp1_s3_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp1_s3_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp1_s3_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp1_s3_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 2 · Schedule 1",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s1_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp2_s1_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s1_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s1_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s1_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s1_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp2_s1_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s1_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp2_s1_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp2_s1_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s1_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s1_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s1_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s1_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s1_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s1_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s1_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s1_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s1_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 2 · Schedule 2",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s2_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp2_s2_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s2_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s2_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s2_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s2_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp2_s2_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s2_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp2_s2_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp2_s2_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s2_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s2_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s2_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s2_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s2_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s2_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s2_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s2_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s2_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "grid",
+   "cards": [
+    {
+     "type": "heading",
+     "heading": "Lamp 2 · Schedule 3",
+     "icon": "mdi:alarm",
+     "heading_style": "title"
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s3_active",
+     "name": "Schedule enabled",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "state_content": [
+      "state"
+     ],
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     }
+    },
+    {
+     "type": "tile",
+     "entity": "sensor.lamp2_s3_next",
+     "name": "Next",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "vertical": false,
+     "hide_state": false,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s3_active",
+       "state": "on"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s3_action",
+     "name": "Action",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s3_repeat",
+     "name": "Repeat",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline"
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "entities": [
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_action",
+         "state_not": "Turn off only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_on_date",
+        "name": "On date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_action",
+         "state_not": "Turn off only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_on_time",
+        "name": "On at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_action",
+         "state_not": "Turn on only"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_repeat",
+         "state": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_off_date",
+        "name": "Off date"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_action",
+         "state_not": "Turn on only"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_off_time",
+        "name": "Off at"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_action",
+         "state": "Turn on and off"
+        },
+        {
+         "condition": "state",
+         "entity": "input_select.lamp2_s3_repeat",
+         "state_not": "Once"
+        }
+       ],
+       "row": {
+        "entity": "input_number.lamp2_s3_off_after_days",
+        "name": "Off after N days (0 = same day, or next day if earlier)"
+       }
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_mon",
+     "name": "Mon",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_tue",
+     "name": "Tue",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_wed",
+     "name": "Wed",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_thu",
+     "name": "Thu",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_fri",
+     "name": "Fri",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_sat",
+     "name": "Sat",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "button",
+     "entity": "input_boolean.lamp2_s3_sun",
+     "name": "Sun",
+     "show_icon": false,
+     "show_state": false,
+     "tap_action": {
+      "action": "toggle"
+     },
+     "grid_options": {
+      "columns": 3,
+      "rows": 1
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected weekdays"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "entities": [
+      {
+       "entity": "input_text.lamp2_s3_dates",
+       "name": "Dates, comma separated (DD.MM or DD.MM.YYYY): 20.11, 25.11, 1.01.2027"
+      }
+     ],
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state": "Selected dates"
+      }
+     ]
+    },
+    {
+     "type": "entities",
+     "state_color": true,
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state_not": "Once"
+      }
+     ],
+     "entities": [
+      {
+       "entity": "input_boolean.lamp2_s3_limit",
+       "name": "Only within date range"
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s3_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_from",
+        "name": "From"
+       }
+      },
+      {
+       "type": "conditional",
+       "conditions": [
+        {
+         "condition": "state",
+         "entity": "input_boolean.lamp2_s3_limit",
+         "state": "on"
+        }
+       ],
+       "row": {
+        "entity": "input_datetime.lamp2_s3_to",
+        "name": "To"
+       }
+      }
+     ]
+    },
+    {
+     "type": "heading",
+     "heading": "When turning on",
+     "heading_style": "subtitle",
+     "icon": "mdi:lightbulb-on",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_select.lamp2_s3_mode",
+     "name": "Light",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "select-options"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s3_brightness",
+     "name": "Brightness (0 = keep)",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "slider"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_number.lamp2_s3_fade",
+     "name": "Fade in, min",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "features": [
+      {
+       "type": "numeric-input",
+       "style": "buttons"
+      }
+     ],
+     "features_position": "inline",
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_action",
+       "state_not": "Turn off only"
+      }
+     ]
+    },
+    {
+     "type": "tile",
+     "entity": "input_boolean.lamp2_s3_skip",
+     "name": "Skip next run",
+     "grid_options": {
+      "columns": 12,
+      "rows": 1
+     },
+     "tap_action": {
+      "action": "toggle"
+     },
+     "icon_tap_action": {
+      "action": "toggle"
+     },
+     "visibility": [
+      {
+       "condition": "state",
+       "entity": "input_boolean.lamp2_s3_active",
+       "state": "on"
+      },
+      {
+       "condition": "state",
+       "entity": "input_select.lamp2_s3_repeat",
+       "state_not": "Once"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

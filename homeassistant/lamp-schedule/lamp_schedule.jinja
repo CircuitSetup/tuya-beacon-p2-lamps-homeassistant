@@ -1,0 +1,94 @@
+{#- Alarm-clock style lamp schedule. p = slot prefix, e.g. lamp1_s1. -#}
+
+{% macro ls_day_ok(p, d) -%}
+{%- set r = states('input_select.' ~ p ~ '_repeat') -%}
+{%- set wd = d.weekday() -%}
+{%- set days = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] -%}
+{%- set ns = namespace(ok=false) -%}
+{%- if r == 'Every day' -%}{%- set ns.ok = true -%}
+{%- elif r == 'Weekdays (Mon-Fri)' -%}{%- set ns.ok = wd < 5 -%}
+{%- elif r == 'Weekend (Sat-Sun)' -%}{%- set ns.ok = wd >= 5 -%}
+{%- elif r == 'Selected weekdays' -%}{%- set ns.ok = is_state('input_boolean.' ~ p ~ '_' ~ days[wd], 'on') -%}
+{%- elif r == 'Selected dates' -%}
+  {%- for it in states('input_text.' ~ p ~ '_dates').replace(' ', '').replace(';', ',').split(',') if it.count('.') >= 1 -%}
+    {%- set n = it.split('.') | map('int', 0) | list -%}
+    {%- if n[0] == d.day and n[1] == d.month and (n | length == 2 or n[2] == 0 or n[2] == d.year or n[2] + 2000 == d.year) -%}{%- set ns.ok = true -%}{%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+{%- if ns.ok and is_state('input_boolean.' ~ p ~ '_limit', 'on') -%}
+  {%- set f = states('input_datetime.' ~ p ~ '_from') -%}
+  {%- set t = states('input_datetime.' ~ p ~ '_to') -%}
+  {%- set ds = d.strftime('%Y-%m-%d') -%}
+  {%- set ns.ok = (f | length != 10 or ds >= f) and (t | length != 10 or ds <= t) -%}
+{%- endif -%}
+{{ 'true' if ns.ok else 'false' }}
+{%- endmacro %}
+
+{#- how many days after the turn-on day the turn-off happens (repeating modes) -#}
+{% macro ls_shift(p) -%}
+{%- set n = states('input_number.' ~ p ~ '_off_after_days') | int(0) -%}
+{%- if states('input_select.' ~ p ~ '_action') != 'Turn on and off' -%}0
+{%- elif n > 0 -%}{{ n }}
+{%- else -%}{{ 1 if states('input_datetime.' ~ p ~ '_off_time')[:5] <= states('input_datetime.' ~ p ~ '_on_time')[:5] else 0 }}
+{%- endif -%}
+{%- endmacro %}
+
+{#- should the 'on'/'off' event fire in minute t -#}
+{% macro ls_fire(p, kind, t) -%}
+{%- set a = states('input_select.' ~ p ~ '_action') -%}
+{%- set once = is_state('input_select.' ~ p ~ '_repeat', 'Once') -%}
+{%- set hm = t.strftime('%H:%M') -%}
+{%- set ns = namespace(ok=false) -%}
+{%- if is_state('input_boolean.' ~ p ~ '_active', 'on') -%}
+  {%- if kind == 'on' and a != 'Turn off only' and hm == states('input_datetime.' ~ p ~ '_on_time')[:5] -%}
+    {%- if once -%}{%- set ns.ok = t.strftime('%Y-%m-%d') == states('input_datetime.' ~ p ~ '_on_date') -%}
+    {%- else -%}{%- set ns.ok = ls_day_ok(p, t.date()) | trim == 'true' -%}{%- endif -%}
+  {%- elif kind == 'off' and a != 'Turn on only' and hm == states('input_datetime.' ~ p ~ '_off_time')[:5] -%}
+    {%- if once -%}{%- set ns.ok = t.strftime('%Y-%m-%d') == states('input_datetime.' ~ p ~ '_off_date') -%}
+    {%- else -%}{%- set ns.ok = ls_day_ok(p, (t - timedelta(days=ls_shift(p) | int(0))).date()) | trim == 'true' -%}{%- endif -%}
+  {%- endif -%}
+{%- endif -%}
+{{ 'true' if ns.ok else 'false' }}
+{%- endmacro %}
+
+{% macro ls_fmt(dt, t) -%}
+{%- set wd = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] -%}
+{%- if dt.date() == t.date() -%}today {{ dt.strftime('%H:%M') }}
+{%- elif dt.date() == (t + timedelta(days=1)).date() -%}tomorrow {{ dt.strftime('%H:%M') }}
+{%- else -%}{{ wd[dt.weekday()] }} {{ dt.strftime('%d.%m %H:%M') }}{%- endif -%}
+{%- endmacro %}
+
+{#- next event of this kind after t ('today 07:00' or '') -#}
+{% macro ls_next(p, kind, t) -%}
+{%- set a = states('input_select.' ~ p ~ '_action') -%}
+{%- set hhmm = states('input_datetime.' ~ p ~ '_' ~ kind ~ '_time') -%}
+{%- set ns = namespace(dt=none) -%}
+{%- if (kind == 'on' and a == 'Turn off only') or (kind == 'off' and a == 'Turn on only') or hhmm | length < 5 -%}
+{%- elif is_state('input_select.' ~ p ~ '_repeat', 'Once') -%}
+  {%- set od = states('input_datetime.' ~ p ~ '_' ~ kind ~ '_date') -%}
+  {%- if od | length == 10 -%}
+    {%- set dt = today_at(hhmm) + timedelta(days=(strptime(od, '%Y-%m-%d').date() - t.date()).days) -%}
+    {%- if dt > t -%}{%- set ns.dt = dt -%}{%- endif -%}
+  {%- endif -%}
+{%- else -%}
+  {%- set sh = ls_shift(p) | int(0) if kind == 'off' else 0 -%}
+  {%- for i in range(0, 120) if ns.dt is none -%}
+    {%- set d = (t + timedelta(days=i)).date() -%}
+    {%- set dt = today_at(hhmm) + timedelta(days=i) -%}
+    {%- if dt > t and ls_day_ok(p, d - timedelta(days=sh)) | trim == 'true' -%}{%- set ns.dt = dt -%}{%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+{{ ls_fmt(ns.dt, t) if ns.dt is not none else '' }}
+{%- endmacro %}
+
+{#- card text: 'On tomorrow 07:00 · off tomorrow 23:00' -#}
+{% macro ls_summary(p, t) -%}
+{%- if not is_state('input_boolean.' ~ p ~ '_active', 'on') -%}Disabled
+{%- else -%}
+  {%- set on = ls_next(p, 'on', t) | trim -%}
+  {%- set off = ls_next(p, 'off', t) | trim -%}
+  {%- set parts = ([('on ' ~ on)] if on else []) + ([('off ' ~ off)] if off else []) -%}
+  {%- if parts -%}{{ (parts | join(' · ')) | capitalize }}{{ ' (next run skipped)' if is_state('input_boolean.' ~ p ~ '_skip', 'on') else '' }}
+  {%- else -%}No upcoming runs{%- endif -%}
+{%- endif -%}
+{%- endmacro %}

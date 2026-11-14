@@ -1,0 +1,55 @@
+# Tuya Beacon P2 lamps in Home Assistant - local control
+
+Local Bluetooth control of cheap Tuya "Beacon" RGB+CCT bulbs (sold as *RGBCCT 8002*, product id
+`fr2ztrki`) from Home Assistant, without the Tuya cloud and without a Tuya gateway.
+
+It builds on [FinnGrndl/SunsetLampHATuyaBridge](https://github.com/FinnGrndl/SunsetLampHATuyaBridge),
+which implements the P2 beacon protocol, and adds what was needed to run several bulbs reliably:
+
+| Folder | What it is |
+|---|---|
+| `bridge-patch/` | patched `bridge.py` for the upstream bridge 0.3.2: raw datapoints, several lamps, per-lamp source ID and sequence counter, repeat-send |
+| `mqtt/` | small MQTT service: Home Assistant discovery for each lamp (colour, colour temperature, brightness, 16 effects, effect speed, off timer, stay-off-after-power-loss) |
+| `homeassistant/lamp-schedule/` | alarm-clock style schedule: three schedules per lamp, weekdays, dates, date ranges, multi-day spans, fade-in, skip-next |
+| `tools/` | decoders for `btmon` captures - what the vendor app sent and what the bridge really transmitted |
+| `docs/protocol-notes.md` | frame layout, datapoint table, scene data, and the sequence-number pitfalls |
+
+## How it fits together
+
+```
+Home Assistant --MQTT--> mqtt/beacon_mqtt.py --HTTP 127.0.0.1--> patched bridge --BLE advertising--> lamps
+```
+
+The lamps only listen; nothing comes back. State in Home Assistant is therefore optimistic.
+
+## Setup
+
+1. Install the upstream bridge (0.3.2) on a Linux host with Bluetooth and follow its README to obtain
+   the lamp's Local Key and to train the beacon key (switch the lamp off and on once in the vendor app).
+2. Replace `tuya_beacon_bridge/bridge.py` with `bridge-patch/bridge.py` and restart the bridge.
+3. Further lamps: copy `bridge-patch/targets.example.json` to `/data/targets.json` and add one entry per
+   lamp with its node ID, its Local Key and **its own `source_id`** (any unused 16-bit value, e.g. `7FFD`,
+   `7FFC`, ...). To find a node ID, record `btmon` while the vendor app toggles that lamp and run
+   `tools/analyze_capture.py` - the destination of the phone's frame is the node ID.
+4. Copy `mqtt/mqtt.example.json` to `/data/mqtt.json`, fill in your broker, then build and run `mqtt/`:
+   ```bash
+   docker build -t tuya-beacon-mqtt mqtt/
+   docker run -d --name tuya-beacon-mqtt --network host --restart unless-stopped -v /path/to/data:/data tuya-beacon-mqtt
+   ```
+   The lamps appear in Home Assistant through MQTT discovery.
+5. Optional schedule: edit `LAMPS` in `homeassistant/lamp-schedule/gen.py`, run it, then copy
+   `lamps_schedule.yaml` into your `packages/` folder and `lamp_schedule.jinja` into `custom_templates/`.
+   `dashboard_view.json` is a ready sections view to paste into a dashboard (raw configuration editor).
+
+## Things worth knowing before you start
+
+- **One source ID and one counter per lamp.** Sharing them makes lamps go deaf in turns - see the notes.
+- **Never jump the sequence counter far ahead.** The lamp ignores frames that are too far in the future.
+- **Range is short** with a 0 dBm on-board radio. Test with the lamp next to the host first.
+- The lamp turns itself on after a power cut unless DP 34 is set (exposed as a switch).
+- A command takes about 2.5 s of air time and is sent twice; fast slider dragging is merged, not queued.
+
+## License
+
+MIT, see `LICENSE`. `bridge-patch/bridge.py` is derived from the upstream project, also MIT -
+see `bridge-patch/LICENSE-upstream`.

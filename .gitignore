@@ -1,0 +1,23 @@
+# never commit real configuration or keys
+*.json
+!*.example.json
+!homeassistant/lamp-schedule/dashboard_view.json
+.env
+.env.*
+*.key
+*.pem
+*.p12
+id_*
+.secrets/
+secrets/
+# captures can contain device addresses
+*.pcap
+*.btsnoop
+btmon-*.txt
+# tooling / OS
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+.idea/
+.vscode/
