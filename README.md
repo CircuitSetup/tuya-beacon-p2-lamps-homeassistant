@@ -67,16 +67,12 @@ modules and their manifests, preserving the installed startup wrappers, add-on i
 The Bluetooth add-on's Configuration tab exposes **repeat_count**. Existing pairings continue to
 use their saved per-lamp counters.
 
-### Verifying Beacon Mesh relay on a particular bulb
+### Beacon Mesh relay
 
 Tuya documents multi-hop relaying for standard-power Beacon Mesh devices. Firmware determines which
-features a product implements. A power-on advertisement or a completed bridge command cannot tell
-you which path a cue took. To test a pair of provisioned bulbs, place the target beyond reliable
-direct range and the candidate relay between it and the adapter. Leave the target powered and turn
-other possible relays off. Send several distinct cues with the candidate off, then repeat after
-powering it on and again after powering it off. Repeat the off/on trials with the same placement
-and observe the target itself. Consistent delivery only with the intermediate lamp powered is
-evidence of forwarding after startup. Group commands would require verified group membership and
+features a product implements.
+
+Group commands would require verified group membership and
 a supported group command format. They could reduce airtime for shared cues such as blackouts.
 Independently colored pixels still need individual values.
 [Tuya Beacon Mesh capabilities](https://developer.tuya.com/en/docs/iot-device-dev/bluetooth_software_map_beacon?id=Kc6i3c6r69ann)
