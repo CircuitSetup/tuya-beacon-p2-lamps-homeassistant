@@ -80,6 +80,7 @@ class BridgeConfig:
     state_path: Path
     provisioning_path: Path
     confirmation_source: str | None = None
+    repeat_count: int = 2
 
     @classmethod
     def from_options(cls, options: dict[str, Any], data_dir: Path = Path("/data")) -> BridgeConfig:
@@ -124,6 +125,10 @@ class BridgeConfig:
             beacon_key = off_key
             confirmation_source = "configured_off_on_captures"
 
+        repeat_count = options.get("repeat_count", 2)
+        if type(repeat_count) is not int or not 1 <= repeat_count <= 5:
+            raise ValueError("repeat_count must be an integer from 1 to 5")
+
         return cls(
             target_mac=mac,
             local_key=local_key,
@@ -138,6 +143,7 @@ class BridgeConfig:
             tx_power_dbm=int(options.get("tx_power_dbm", 7)),
             force_legacy_advertising=bool(options.get("force_legacy_advertising", False)),
             transmit_seconds=float(options.get("transmit_seconds", 0.35)),
+            repeat_count=repeat_count,
             control_enabled=bool(options.get("control_enabled", False)),
             listen_host=str(options.get("listen_host", "127.0.0.1")),
             listen_port=int(options.get("listen_port", 8099)),
@@ -164,6 +170,7 @@ class TuyaBeaconBridge:
         self._command_lock = threading.Lock()
         self._target_lock = threading.Lock()  # Local patch
         self._cur_target = None
+        self._completed_advertisements = 0
         self._last_seen: str | None = None
         self._last_error: str | None = None
         self._beacon_key = config.beacon_key
@@ -342,7 +349,11 @@ class TuyaBeaconBridge:
                 if self._confirmation_source
                 else [],
                 "last_seen": self._last_seen,
-                "command_counter": self._state["sequence"],
+                "command_counter": self._state.get("lamps", {}).get("lamp1", {}).get(
+                    "sequence", self._state["sequence"]
+                ),
+                "repeat_count": self.config.repeat_count,
+                "completed_advertisements": self._completed_advertisements,
                 "control_enabled": self.config.control_enabled,
                 "ready": self.config.control_enabled and confirmed,
                 "assumed_state": True,
@@ -384,9 +395,9 @@ class TuyaBeaconBridge:
             raise NotReadyError("provisioning is incomplete; send OFF and ON in Smart Life")
 
     def _emit_datapoint(self, payload: bytes) -> int:
-        # Local patch: weak 0 dBm onboard radio -> send each command twice (fresh sequence each; same DP is idempotent)
+        # Every repetition keeps the existing independent per-lamp sequence allocation.
         sequence = self._emit_datapoint_once(payload)
-        for _ in range(int(getattr(self.config, "repeat_count", 2)) - 1):
+        for _ in range(self.config.repeat_count - 1):
             sequence = self._emit_datapoint_once(payload)
         return sequence
 
@@ -424,6 +435,7 @@ class TuyaBeaconBridge:
             raise
         with self._lock:
             self._last_error = None
+            self._completed_advertisements += 1
         return sequence
 
     def command(self, payload: dict[str, Any]) -> dict[str, Any]:

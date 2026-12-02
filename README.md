@@ -47,7 +47,38 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 - **Never jump the sequence counter far ahead.** The lamp ignores frames that are too far in the future.
 - **Range is short** with a 0 dBm on-board radio. Test with the lamp next to the host first.
 - The lamp turns itself on after a power cut unless DP 34 is set (exposed as a switch).
-- A command takes about 2.5 s of air time and is sent twice; fast slider dragging is merged, not queued.
+- The MQTT worker gives waiting lamps a turn in arrival order and keeps each lamp's newest desired
+  color. Brightness-only cues preserve the selected mode. HA receives state after the bridge finishes
+  transmitting. The service restores that state from `/data/mqtt-transmitted.json` after restarting.
+- Equivalent encoded colors within five seconds share one transmission. To retry immediately after
+  power-cycling a bulb, publish your normal JSON light cue with `"force": true` on its `/set` topic.
+- The bridge option `repeat_count` accepts integers 1–5 and defaults to 2. With the packaged
+  `transmit_seconds: 0.35`, one RGB cue uses about 0.70 seconds of adapter time by default.
+  The status endpoint exposes the configured repeat count and completed advertising windows
+  since startup. These count local transmissions. Bulb reception requires separate observation.
+
+### Updating the existing HA local add-ons
+
+For installations with the local add-ons `tuya_beacon_p2_lamps` and `tuya_beacon_p2_mqtt`, run
+`sh tools/stage-ha-addons.sh /addons` from a checkout in HA Terminal. Reload the add-on store with
+`ha store reload`, then update the bridge followed by MQTT. The overlay updates the two Python
+modules and their manifests, preserving the installed startup wrappers, add-on identities and data.
+The Bluetooth add-on's Configuration tab exposes **repeat_count**. Existing pairings continue to
+use their saved per-lamp counters.
+
+### Verifying Beacon Mesh relay on a particular bulb
+
+Tuya documents multi-hop relaying for standard-power Beacon Mesh devices. Firmware determines which
+features a product implements. A power-on advertisement or a completed bridge command cannot tell
+you which path a cue took. To test a pair of provisioned bulbs, place the target beyond reliable
+direct range and the candidate relay between it and the adapter. Leave the target powered and turn
+other possible relays off. Send several distinct cues with the candidate off, then repeat after
+powering it on and again after powering it off. Repeat the off/on trials with the same placement
+and observe the target itself. Consistent delivery only with the intermediate lamp powered is
+evidence of forwarding after startup. Group commands would require verified group membership and
+a supported group command format. They could reduce airtime for shared cues such as blackouts.
+Independently colored pixels still need individual values.
+[Tuya Beacon Mesh capabilities](https://developer.tuya.com/en/docs/iot-device-dev/bluetooth_software_map_beacon?id=Kc6i3c6r69ann)
 
 ## License
 

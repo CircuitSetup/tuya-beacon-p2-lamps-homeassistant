@@ -1,11 +1,14 @@
-"""Tuya Beacon lamps -> Home Assistant via MQTT (JSON light + timer number). Translates HA commands to raw DPs for the bridge API.
-Config: /data/mqtt.json  {"host","port","user","password","bridge_url","lamps":{"lamp1":{"name":"..","target":null},"lamp2":{"name":"..","target":"lamp2"}}}
-Bridge token: /data/options.json (api_token). Optimistic: lamps give no acknowledgement."""
-import json, threading, time, urllib.request
-import paho.mqtt.client as mqtt
+"""Translate HA MQTT light commands to Tuya Beacon P2 bridge requests."""
+import json
+import logging
+import threading
+import time
+import urllib.request
+from collections import OrderedDict
+from pathlib import Path
 
-CFG = json.load(open("/data/mqtt.json"))
-TOKEN = json.load(open("/data/options.json"))["api_token"]
+LOG = logging.getLogger(__name__)
+REFRESH_SECONDS = 5.0
 EFFECTS = {  # name -> DP73 data (captured from the Tuya app)
     "Static 100%": "01000000646408", "White-cream fade": "0400020064644001", "White fade out": "060002003c640180",
     "Blue-lime fade": "0b0002014b640204", "Amber-green fade": "0c0002014b640104", "Blue-violet-red fade": "0d0002014b640102",
@@ -15,59 +18,179 @@ EFFECTS = {  # name -> DP73 data (captured from the Tuya app)
     "Blink green": "1a00010132640480",
 }
 MIN_M, MAX_M = 153, 370  # mireds: cold .. warm
-state = {k: {"state": "OFF", "color_mode": "hs", "brightness": 255, "color": {"h": 0, "s": 100}, "color_temp": 300, "effect": None, "speed": None}
-         for k in CFG["lamps"]}
-lock = threading.Lock()
 
-def dp_val(i, v): return f"{i:02x}24{int(v):08x}"
-def send(lamp, hexdps):
-    body = {"raw_dps": hexdps}
-    if CFG["lamps"][lamp].get("target"): body["target"] = CFG["lamps"][lamp]["target"]
-    req = urllib.request.Request(CFG["bridge_url"], json.dumps(body).encode(), {"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
-    urllib.request.urlopen(req, timeout=30).read()
+def initial_state():
+    return {"state": "OFF", "color_mode": "hs", "brightness": 255,
+            "color": {"h": 0, "s": 100}, "color_temp": 300, "effect": None, "speed": None}
 
-def apply(lamp, cmd):
-    s = state[lamp]; frames = []; was_off = s["state"] == "OFF"
+
+def updated_state(previous, cmd):
+    state = previous.copy()
     if cmd.get("state") == "OFF":
-        s["state"] = "OFF"; frames.append("011100")
-    else:
-        s["state"] = "ON"
-        if "brightness" in cmd: s["brightness"] = max(1, int(cmd["brightness"]))
-        b = s["brightness"]
-        if "effect" in cmd and cmd["effect"] in EFFECTS:
-            s["effect"] = cmd["effect"]; raw = bytearray.fromhex(EFFECTS[cmd["effect"]])
-            if s["speed"] is not None and len(raw) > 5: raw[4] = s["speed"]          # byte 4 = speed 0..100 (from app captures)
-            if len(raw) > 5: raw[5] = max(1, round(b * 100 / 255))                    # byte 5 = brightness %
-            d = raw.hex(); dp73 = f"49{len(d)//2:02x}{d}"
-            frames.append(("011101" if was_off else "") + "024102" + dp73 if len(dp73)//2 + 6 <= 16 else "011101024102")
-            if len(dp73)//2 + 6 > 16: frames.append(dp73)
-        elif "color_temp" in cmd or (s["color_mode"] == "color_temp" and "color" not in cmd):
-            if "color_temp" in cmd: s["color_temp"] = int(cmd["color_temp"])
-            s["color_mode"] = "color_temp"; s["effect"] = None
-            t = round((MAX_M - min(MAX_M, max(MIN_M, s["color_temp"]))) * 1000 / (MAX_M - MIN_M))
-            if was_off: frames.append("011101")
-            frames.append("024100" + dp_val(3, 10 + round((b - 1) * 990 / 254)) + dp_val(4, t))
+        state["state"] = "OFF"
+        return state
+    state["state"] = "ON"
+    if "brightness" in cmd:
+        state["brightness"] = max(1, min(255, int(cmd["brightness"])))
+    if cmd.get("effect") in EFFECTS:
+        state["effect"] = cmd["effect"]
+    elif "color_temp" in cmd:
+        state.update(effect=None, color_mode="color_temp",
+                     color_temp=max(MIN_M, min(MAX_M, int(cmd["color_temp"]))))
+    elif "color" in cmd:
+        color = cmd["color"]
+        state.update(effect=None, color_mode="hs",
+                     color={"h": float(color.get("h", 0)) % 360,
+                            "s": max(0, min(100, float(color.get("s", 100))))})
+    return state
+
+
+def dp_val(i, v):
+    return f"{i:02x}24{int(v):08x}"
+
+
+def encode(state, wake):
+    if state["state"] == "OFF":
+        return ("011100",)
+    brightness = state["brightness"]
+    percent = max(1, round(brightness * 100 / 255))
+    power = "011101" if wake else ""
+    if state["effect"]:
+        data = bytearray.fromhex(EFFECTS[state["effect"]])
+        if len(data) > 5:
+            if state["speed"] is not None:
+                data[4] = state["speed"]
+            data[5] = percent
+        effect = f"49{len(data):02x}{data.hex()}"
+        if len(power + "024102" + effect) <= 32:
+            return (power + "024102" + effect,)
+        return (power + "024102", effect)
+    if state["color_mode"] == "color_temp":
+        temperature = round((MAX_M - state["color_temp"]) * 1000 / (MAX_M - MIN_M))
+        level = 10 + round((brightness - 1) * 990 / 254)
+        white = "024100" + dp_val(3, level) + dp_val(4, temperature)
+        return ("011101", white) if wake else (white,)
+    hue = round(state["color"]["h"]) % 360
+    saturation = round(state["color"]["s"])
+    return (f"0111010241010b04{hue:04x}{saturation:02x}{percent:02x}",)
+
+
+def public_state(state):
+    result = {key: state[key] for key in ("state", "brightness", "color_mode")}
+    key = "color" if state["color_mode"] == "hs" else "color_temp"
+    result[key] = state[key]
+    if state["effect"]:
+        result["effect"] = state["effect"]
+    return result
+
+
+class LampService:
+    def __init__(self, lamps, send, publish, state_path, clock=time.monotonic):
+        self.send = send
+        self.publish = publish
+        self.path = state_path
+        self.clock = clock
+        self.condition = threading.Condition()
+        self.pending = OrderedDict()
+        self.last_frame = {}
+        self.state_dirty = False
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            saved = {}
+        except (ValueError, OSError) as error:
+            LOG.warning("Could not restore transmitted lamp state: %s", error)
+            saved = {}
+        self.transmitted = {}
+        if isinstance(saved, dict):
+            for lamp in lamps:
+                if isinstance(saved.get(lamp), dict):
+                    self.transmitted[lamp] = {**initial_state(), **saved[lamp]}
+        self.desired = {lamp: self.transmitted.get(lamp, initial_state()).copy() for lamp in lamps}
+
+    def submit(self, lamp, kind, value):
+        with self.condition:
+            if lamp not in self.desired:
+                return
+            force = False
+            if kind == "speed":
+                state = self.desired[lamp].copy()
+                state["speed"] = max(1, min(100, int(value)))
+                self.desired[lamp] = state
+                if not (state["effect"] and state["state"] == "ON"):
+                    return
+                kind = "set"
+                value = state
+            elif kind == "set":
+                force = value.get("force") is True
+                value = updated_state(self.desired[lamp], value)
+                self.desired[lamp] = value
+            elif kind == "timer":
+                value = int(float(value)) * 60
+            elif kind == "dnd":
+                value = "ON" if value.upper() == "ON" else "OFF"
+            else:
+                return
+            key = (lamp, kind)
+            if key in self.pending:
+                force |= self.pending[key][1]
+            self.pending[key] = (value, force)
+            self.condition.notify()
+
+    def process_next(self):
+        with self.condition:
+            self.condition.wait_for(lambda: bool(self.pending))
+            (lamp, kind), (value, force) = self.pending.popitem(last=False)
+        if kind == "timer":
+            self.send(lamp, dp_val(7, value))
+        elif kind == "dnd":
+            self.send(lamp, "2211%02x" % (value == "ON"))
+            self.publish(f"tuya_beacon/{lamp}/dnd/state", value, retain=True)
         else:
-            if "color" in cmd: s["color"] = {"h": float(cmd["color"].get("h", 0)), "s": float(cmd["color"].get("s", 100))}
-            s["color_mode"] = "hs"; s["effect"] = None
-            h, sat, v = round(s["color"]["h"]) % 360, round(s["color"]["s"]), max(1, round(b * 100 / 255))
-            frames.append(f"011101024101 0b04{h:04x}{sat:02x}{v:02x}".replace(" ", ""))
-    publish_state(lamp)
-    for f in frames: send(lamp, f)
+            self.apply(lamp, value, force)
 
-def publish_state(lamp):
-    s = state[lamp]; out = {"state": s["state"], "brightness": s["brightness"], "color_mode": s["color_mode"]}
-    if s["color_mode"] == "hs": out["color"] = s["color"]
-    else: out["color_temp"] = s["color_temp"]
-    if s["effect"]: out["effect"] = s["effect"]
-    cli.publish(f"tuya_beacon/{lamp}/state", json.dumps(out), retain=True)
+    def apply(self, lamp, state, force):
+        signature = encode(state, wake=True)
+        last = self.last_frame.get(lamp)
+        recent = last is not None and self.clock() - last[1] < REFRESH_SECONDS
+        if not force and recent and last[0] == signature:
+            return
+        wake = force or not recent or self.transmitted[lamp]["state"] == "OFF"
+        try:
+            for frame in encode(state, wake):
+                self.send(lamp, frame)
+        except Exception:
+            self.last_frame.pop(lamp, None)
+            raise
+        self.last_frame[lamp] = signature, self.clock()
+        with self.condition:
+            changed = self.transmitted.get(lamp) != state
+            self.transmitted[lamp] = state
+        self.state_dirty |= changed
+        if self.state_dirty:
+            temporary = self.path.with_suffix(".tmp")
+            try:
+                temporary.write_text(json.dumps(self.transmitted), encoding="utf-8")
+                temporary.replace(self.path)
+                self.state_dirty = False
+            except OSError as error:
+                LOG.error("Could not save transmitted state: %s", error)
+        self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
 
-def discovery():
-    for lamp, l in CFG["lamps"].items():
+    def worker(self):
+        while True:
+            try:
+                self.process_next()
+            except Exception:
+                LOG.exception("Lamp command failed")
+
+
+def discovery(cli, cfg):
+    for lamp, l in cfg["lamps"].items():
         dev = {"identifiers": [f"tuya_beacon_{lamp}"], "name": l["name"], "manufacturer": "Tuya (Beacon Mesh P2)", "model": "RGBCCT 8002"}
         cli.publish(f"homeassistant/light/tuya_beacon_{lamp}/config", json.dumps({
             "name": None, "unique_id": f"tuya_beacon_{lamp}_light", "schema": "json", "device": dev,
-            "command_topic": f"tuya_beacon/{lamp}/set", "state_topic": f"tuya_beacon/{lamp}/state", "optimistic": True,
+            "command_topic": f"tuya_beacon/{lamp}/set", "state_topic": f"tuya_beacon/{lamp}/state", "optimistic": False,
             "brightness": True, "supported_color_modes": ["hs", "color_temp"], "min_mireds": MIN_M, "max_mireds": MAX_M,
             "effect": True, "effect_list": list(EFFECTS)}), retain=True)
         cli.publish(f"homeassistant/number/tuya_beacon_{lamp}_timer/config", json.dumps({
@@ -80,51 +203,58 @@ def discovery():
             "mode": "slider", "optimistic": True}), retain=True)
         cli.publish(f"homeassistant/switch/tuya_beacon_{lamp}_dnd/config", json.dumps({  # DP34 = Tuya "Do Not Disturb"
             "name": "Stay off after power loss", "unique_id": f"tuya_beacon_{lamp}_dnd", "device": dev, "icon": "mdi:power-sleep",
-            "command_topic": f"tuya_beacon/{lamp}/dnd/set", "state_topic": f"tuya_beacon/{lamp}/dnd/state", "optimistic": True}), retain=True)
+            "command_topic": f"tuya_beacon/{lamp}/dnd/set", "state_topic": f"tuya_beacon/{lamp}/dnd/state", "optimistic": False}), retain=True)
 
-pending = {}  # lamp -> latest (kind, payload); older unsent commands are dropped (radio needs ~5 s per command)
-cond = threading.Condition()
 
-def worker():
-    while True:
-        with cond:
-            while not pending: cond.wait()
-            lamp, (kind, payload) = pending.popitem()
-            lamp = lamp.split("#")[0]
+def main():
+    import paho.mqtt.client as mqtt
+
+    data = Path("/data")
+    cfg = json.loads((data / "mqtt.json").read_bytes())
+    token = json.loads((data / "options.json").read_bytes())["api_token"]
+    cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tuya-beacon-mqtt")
+
+    def send(lamp, frame):
+        body = {"raw_dps": frame}
+        target = cfg["lamps"][lamp].get("target")
+        if target:
+            body["target"] = target
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        request = urllib.request.Request(cfg["bridge_url"], json.dumps(body).encode(), headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if json.load(response).get("ok") is not True:
+                raise RuntimeError("Bridge did not confirm transmission")
+
+    service = LampService(cfg["lamps"], send, cli.publish, data / "mqtt-transmitted.json")
+
+    def on_message(client, userdata, msg):
         try:
-            if kind == "set": apply(lamp, payload)
-            elif kind == "dnd": send(lamp, "2211%02x" % (payload == "ON"))  # DP34 bool
-            else: send(lamp, dp_val(7, int(float(payload)) * 60))
-        except Exception as e: print("error", lamp, e, flush=True)
+            parts = msg.topic.split("/")
+            kind = "set" if len(parts) == 3 else parts[2]
+            payload = msg.payload.decode()
+            service.submit(parts[1], kind, json.loads(payload) if kind == "set" else payload)
+        except (IndexError, TypeError, ValueError, AttributeError):
+            LOG.exception("Invalid MQTT light command")
 
-def on_msg(c, u, m):
-    parts = m.topic.split("/"); lamp = parts[1]
-    if lamp not in CFG["lamps"]: return
-    try:
-        if parts[2] == "set":
-            cmd = json.loads(m.payload)
-            with cond:
-                prev = pending.get(lamp)
-                if prev and prev[0] == "set" and cmd.get("state") != "OFF": cmd = {**prev[1], **cmd}  # merge colour+brightness taps
-                pending[lamp] = ("set", cmd); cond.notify()
-        elif parts[2] == "speed":
-            with cond:
-                state[lamp]["speed"] = max(1, min(100, int(float(m.payload))))
-                if state[lamp]["effect"] and state[lamp]["state"] == "ON":
-                    pending[lamp] = ("set", {"state": "ON", "effect": state[lamp]["effect"]}); cond.notify()
-        elif parts[2] == "dnd":
-            v = "ON" if m.payload.decode().upper() == "ON" else "OFF"
-            cli.publish(f"tuya_beacon/{lamp}/dnd/state", v, retain=True)
-            with cond: pending[lamp + "#d"] = ("dnd", v); cond.notify()
-        elif parts[2] == "timer":
-            with cond: pending[lamp + "#t"] = ("timer", m.payload); cond.notify()
-    except Exception as e: print("error", lamp, e, flush=True)
+    def on_connect(client, userdata, flags, reason_code, properties):
+        if reason_code.is_failure:
+            LOG.error("Broker refused connection: %s", reason_code)
+            return
+        for suffix in ("set", "timer/set", "speed/set", "dnd/set"):
+            client.subscribe("tuya_beacon/+/" + suffix)
+        discovery(client, cfg)
+        with service.condition:
+            for lamp, state in service.transmitted.items():
+                client.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
+        print("mqtt connected", reason_code, flush=True)
 
-threading.Thread(target=worker, daemon=True).start()
+    cli.username_pw_set(cfg["user"], cfg["password"])
+    cli.on_connect = on_connect
+    cli.on_message = on_message
+    threading.Thread(target=service.worker, daemon=True).start()
+    cli.connect(cfg["host"], cfg["port"], 60)
+    cli.loop_forever()
 
-def on_conn(c, u, f, rc, p=None):
-    c.subscribe("tuya_beacon/+/set"); c.subscribe("tuya_beacon/+/timer/set"); c.subscribe("tuya_beacon/+/speed/set"); c.subscribe("tuya_beacon/+/dnd/set"); discovery(); print("mqtt connected", rc, flush=True)
 
-cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tuya-beacon-mqtt")
-cli.username_pw_set(CFG["user"], CFG["password"]); cli.on_connect = on_conn; cli.on_message = on_msg
-cli.connect(CFG["host"], CFG["port"], 60); cli.loop_forever()
+if __name__ == "__main__":
+    main()
