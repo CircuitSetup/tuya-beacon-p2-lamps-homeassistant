@@ -3,7 +3,10 @@
 set -eu
 
 src=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-root=${1:-/addons}
+root=${1:-/local_apps}
+if [ "$#" -eq 0 ] && [ ! -d "$root/tuya_beacon_p2_lamps" ]; then
+    root=/addons
+fi
 bridge=$root/tuya_beacon_p2_lamps
 mqtt=$root/tuya_beacon_p2_mqtt
 for file in "$bridge/app/tuya_beacon_bridge/bridge.py" "$mqtt/beacon_mqtt.py" "$bridge/config.yaml" "$mqtt/config.yaml"; do

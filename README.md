@@ -60,7 +60,8 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 ### Updating the existing HA local add-ons
 
 For installations with the local add-ons `tuya_beacon_p2_lamps` and `tuya_beacon_p2_mqtt`, run
-`sh tools/stage-ha-addons.sh /addons` from a checkout in HA Terminal. Reload the add-on store with
+`sh tools/stage-ha-addons.sh` from a checkout in HA Terminal. It detects `/local_apps` on current HA
+and `/addons` on older installations. Reload the add-on store with
 `ha store reload`, then update the bridge followed by MQTT. The overlay updates the two Python
 modules and their manifests, preserving the installed startup wrappers, add-on identities and data.
 The Bluetooth add-on's Configuration tab exposes **repeat_count**. Existing pairings continue to
