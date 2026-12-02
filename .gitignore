@@ -2,6 +2,7 @@
 *.json
 !*.example.json
 !homeassistant/lamp-schedule/dashboard_view.json
+!homeassistant/custom_components/xlights_beacon/manifest.json
 .env
 .env.*
 *.key

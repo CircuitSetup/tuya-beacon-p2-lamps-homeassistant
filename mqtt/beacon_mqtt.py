@@ -1,14 +1,21 @@
 """Translate HA MQTT light commands to Tuya Beacon P2 bridge requests."""
+import colorsys
 import json
 import logging
+import signal
 import threading
 import time
 import urllib.request
+import uuid
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
 REFRESH_SECONDS = 5.0
+FRAME_TOPIC = "tuya_beacon/xlights/frame"
+STATUS_TOPIC = "tuya_beacon/xlights/status"
+FRAME_LEASE = 6.0
 EFFECTS = {  # name -> DP73 data (captured from the Tuya app)
     "Static 100%": "01000000646408", "White-cream fade": "0400020064644001", "White fade out": "060002003c640180",
     "Blue-lime fade": "0b0002014b640204", "Amber-green fade": "0c0002014b640104", "Blue-violet-red fade": "0d0002014b640102",
@@ -84,6 +91,24 @@ def public_state(state):
     return result
 
 
+def rgb_command(rgb):
+    if (not isinstance(rgb, list) or len(rgb) != 3
+            or any(type(level) is not int or not 0 <= level <= 255 for level in rgb)):
+        raise ValueError("Expected three DMX levels from 0 to 255")
+    if not any(rgb):
+        return {"state": "OFF"}
+    hue, saturation, _ = colorsys.rgb_to_hsv(*rgb)
+    return {"color": {"h": 360 * hue, "s": 100 * saturation}, "brightness": max(rgb)}
+
+
+@dataclass
+class Command:
+    value: object
+    force: bool = False
+    frame: bool = False
+    attempt: int = 1
+
+
 class LampService:
     def __init__(self, lamps, send, publish, state_path, clock=time.monotonic):
         self.send = send
@@ -93,7 +118,13 @@ class LampService:
         self.condition = threading.Condition()
         self.pending = OrderedDict()
         self.last_frame = {}
+        self.frame_targets = {}
+        self.frame_stream = None
+        self.frame_deadline = 0
+        self.in_flight = None
         self.state_dirty = False
+        self.next_save = 0
+        self.stopping = False
         try:
             saved = json.loads(self.path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -133,27 +164,96 @@ class LampService:
                 return
             key = (lamp, kind)
             if key in self.pending:
-                force |= self.pending[key][1]
-            self.pending[key] = (value, force)
+                force |= self.pending[key].force
+            self.pending[key] = Command(value, force)
+            self.condition.notify()
+
+    def _release_pixels(self, lamps):
+        for lamp in lamps:
+            key = (lamp, "set")
+            queued = self.pending.get(key)
+            if queued and queued.frame:
+                del self.pending[key]
+                if self.in_flight and self.in_flight[0] == key:
+                    self.desired[lamp] = self.in_flight[1].value
+                else:
+                    self.desired[lamp] = self.transmitted.get(lamp, initial_state())
+            del self.frame_targets[lamp]
+
+    def submit_frame(self, pixels, stream="default"):
+        """Replace the active frame atomically. A missing lamp releases its queued pixel."""
+        if not isinstance(pixels, dict) or not pixels.keys() <= self.desired.keys():
+            raise ValueError("Frame contains an unconfigured lamp or invalid pixel map")
+        commands = {lamp: rgb_command(rgb) for lamp, rgb in pixels.items()}
+        with self.condition:
+            now = self.clock()
+            if stream != self.frame_stream or now >= self.frame_deadline:
+                self._release_pixels(list(self.frame_targets))
+            else:
+                self._release_pixels(self.frame_targets.keys() - pixels.keys())
+            self.frame_stream = stream
+            self.frame_deadline = now + FRAME_LEASE
+            for lamp, cmd in commands.items():
+                key = (lamp, "set")
+                state = updated_state(self.desired[lamp], cmd)
+                signature = encode(state, wake=True)
+                previous = self.frame_targets.get(lamp)
+                if previous == signature:
+                    continue
+                self.frame_targets[lamp] = signature
+                old = self.pending.get(key)
+                force = previous is None or (old is not None and old.force)
+                self.pending[key] = Command(state, force=force, frame=True)
+                self.desired[lamp] = state
             self.condition.notify()
 
     def process_next(self):
         with self.condition:
-            self.condition.wait_for(lambda: bool(self.pending))
-            (lamp, kind), (value, force) = self.pending.popitem(last=False)
+            timeout = max(0, self.next_save - self.clock()) if self.state_dirty else None
+            self.condition.wait_for(lambda: self.pending or self.stopping, timeout=timeout)
+            if self.stopping or not self.pending:
+                self.save_state()
+                return
+            if self.frame_targets and self.clock() >= self.frame_deadline:
+                self._release_pixels(list(self.frame_targets))
+                if not self.pending:
+                    return
+            key, command = self.pending.popitem(last=False)
+            self.in_flight = (key, command)
+        lamp, kind = key
+        try:
+            self._execute(lamp, kind, command)
+        except Exception:
+            if not command.frame:
+                raise
+            LOG.warning("xLights cue failed for %s (attempt %s)", lamp, command.attempt, exc_info=True)
+            with self.condition:
+                # A newer cue, manual command, or source loss takes precedence over a retry.
+                if key not in self.pending and self.frame_targets.get(lamp) == encode(command.value, True):
+                    if command.attempt == 1:
+                        command.attempt += 1
+                        self.pending[key] = command
+                    else:
+                        del self.frame_targets[lamp]
+        finally:
+            with self.condition:
+                self.in_flight = None
+
+    def _execute(self, lamp, kind, command):
+        value = command.value
         if kind == "timer":
             self.send(lamp, dp_val(7, value))
         elif kind == "dnd":
             self.send(lamp, "2211%02x" % (value == "ON"))
             self.publish(f"tuya_beacon/{lamp}/dnd/state", value, retain=True)
         else:
-            self.apply(lamp, value, force)
+            self.apply(lamp, value, command.force, command.frame)
 
-    def apply(self, lamp, state, force):
+    def apply(self, lamp, state, force, frame_cue=False):
         signature = encode(state, wake=True)
         last = self.last_frame.get(lamp)
         recent = last is not None and self.clock() - last[1] < REFRESH_SECONDS
-        if not force and recent and last[0] == signature:
+        if not force and last and (recent or frame_cue) and last[0] == signature:
             return
         wake = force or not recent or self.transmitted[lamp]["state"] == "OFF"
         try:
@@ -167,22 +267,30 @@ class LampService:
             changed = self.transmitted.get(lamp) != state
             self.transmitted[lamp] = state
         self.state_dirty |= changed
-        if self.state_dirty:
-            temporary = self.path.with_suffix(".tmp")
-            try:
-                temporary.write_text(json.dumps(self.transmitted), encoding="utf-8")
-                temporary.replace(self.path)
-                self.state_dirty = False
-            except OSError as error:
-                LOG.error("Could not save transmitted state: %s", error)
+        if not frame_cue or self.clock() >= self.next_save:
+            self.save_state()
         self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
 
+    def save_state(self):
+        if not self.state_dirty:
+            return
+        # Checkpoint continuous shows and flush the last change when the worker goes idle.
+        self.next_save = self.clock() + REFRESH_SECONDS
+        temporary = self.path.with_suffix(".tmp")
+        try:
+            temporary.write_text(json.dumps(self.transmitted), encoding="utf-8")
+            temporary.replace(self.path)
+            self.state_dirty = False
+        except OSError as error:
+            LOG.error("Could not save transmitted state: %s", error)
+
     def worker(self):
-        while True:
+        while not self.stopping:
             try:
                 self.process_next()
             except Exception:
                 LOG.exception("Lamp command failed")
+        self.save_state()
 
 
 def discovery(cli, cfg):
@@ -226,34 +334,64 @@ def main():
                 raise RuntimeError("Bridge did not confirm transmission")
 
     service = LampService(cfg["lamps"], send, cli.publish, data / "mqtt-transmitted.json")
+    session = None
+    cli.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
 
     def on_message(client, userdata, msg):
         try:
+            if msg.topic == FRAME_TOPIC:
+                if not msg.retain and session:
+                    frame = json.loads(msg.payload)
+                    if frame.get("session") == session and isinstance(frame.get("stream"), str):
+                        service.submit_frame(frame["pixels"], frame["stream"])
+                return
             parts = msg.topic.split("/")
             kind = "set" if len(parts) == 3 else parts[2]
             payload = msg.payload.decode()
             service.submit(parts[1], kind, json.loads(payload) if kind == "set" else payload)
-        except (IndexError, TypeError, ValueError, AttributeError):
+        except (IndexError, KeyError, TypeError, ValueError, AttributeError):
             LOG.exception("Invalid MQTT light command")
 
     def on_connect(client, userdata, flags, reason_code, properties):
+        nonlocal session
         if reason_code.is_failure:
             LOG.error("Broker refused connection: %s", reason_code)
             return
         for suffix in ("set", "timer/set", "speed/set", "dnd/set"):
             client.subscribe("tuya_beacon/+/" + suffix)
+        session = uuid.uuid4().hex
+        client.subscribe(FRAME_TOPIC)
+        client.publish(STATUS_TOPIC, json.dumps({"session": session, "lamps": list(cfg["lamps"])}),
+                       qos=1, retain=True)
         discovery(client, cfg)
         with service.condition:
             for lamp, state in service.transmitted.items():
                 client.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
         print("mqtt connected", reason_code, flush=True)
 
+    def on_disconnect(client, userdata, flags, reason_code, properties):
+        nonlocal session
+        session = None
+        service.submit_frame({})
+
     cli.username_pw_set(cfg["user"], cfg["password"])
     cli.on_connect = on_connect
     cli.on_message = on_message
-    threading.Thread(target=service.worker, daemon=True).start()
+    cli.on_disconnect = on_disconnect
+    worker = threading.Thread(target=service.worker, daemon=True)
+    worker.start()
+    def shutdown(signum, frame):
+        with service.condition:
+            service.stopping = True
+            service.condition.notify()
+        cli.publish(STATUS_TOPIC, "offline", qos=1, retain=True)
+        cli.disconnect()
+
+    signal.signal(signal.SIGTERM, shutdown)
+    signal.signal(signal.SIGINT, shutdown)
     cli.connect(cfg["host"], cfg["port"], 60)
     cli.loop_forever()
+    worker.join(timeout=30)
 
 
 if __name__ == "__main__":
