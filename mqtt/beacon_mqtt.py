@@ -9,6 +9,7 @@ import urllib.request
 import uuid
 from collections import OrderedDict
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 LOG = logging.getLogger(__name__)
@@ -109,8 +110,42 @@ class Command:
     attempt: int = 1
 
 
+def choose_group(first, dirty, effective, groups):
+    """Choose the first transmission in a minimum cover of like-colored dirty pixels."""
+    wire = effective.get(first)
+    if wire is None or first not in dirty:
+        return None
+    lamps = [first] + [lamp for lamp in dirty if lamp != first and effective.get(lamp) == wire]
+    if len(lamps) < 2 or len(lamps) > 8:
+        return None
+    bits = {lamp: 1 << i for i, lamp in enumerate(lamps)}
+    kind = "blackout" if wire == ("011100",) else "rgb"
+    choices = []
+    for name, profile in groups.items():
+        members = profile["members"]
+        if kind in profile["verified"] and all(effective.get(m) == wire for m in members):
+            mask = sum(bits.get(m, 0) for m in members)
+            if mask.bit_count() > 1:
+                choices.append((name, mask))
+
+    @lru_cache(None)
+    def best(remaining):
+        if not remaining:
+            return 0, None
+        pivot = remaining & -remaining
+        cost, selected = 1 + best(remaining ^ pivot)[0], None
+        for name, mask in choices:
+            if mask & pivot and (remaining & mask).bit_count() > 1:
+                score = 1 + best(remaining & ~mask)[0]
+                if score < cost:
+                    cost, selected = score, name
+        return cost, selected
+
+    return best((1 << len(lamps)) - 1)[1]
+
+
 class LampService:
-    def __init__(self, lamps, send, publish, state_path, clock=time.monotonic):
+    def __init__(self, lamps, send, publish, state_path, clock=time.monotonic, send_group=None):
         self.send = send
         self.publish = publish
         self.path = state_path
@@ -121,7 +156,10 @@ class LampService:
         self.frame_targets = {}
         self.frame_stream = None
         self.frame_deadline = 0
-        self.in_flight = None
+        self.in_flight = {}
+        self.groups = {}
+        self.group_retry_after = {}
+        self.send_group = send_group
         self.state_dirty = False
         self.next_save = 0
         self.stopping = False
@@ -174,8 +212,8 @@ class LampService:
             queued = self.pending.get(key)
             if queued and queued.frame:
                 del self.pending[key]
-                if self.in_flight and self.in_flight[0] == key:
-                    self.desired[lamp] = self.in_flight[1].value
+                if key in self.in_flight:
+                    self.desired[lamp] = self.in_flight[key].value
                 else:
                     self.desired[lamp] = self.transmitted.get(lamp, initial_state())
             del self.frame_targets[lamp]
@@ -207,6 +245,61 @@ class LampService:
                 self.desired[lamp] = state
             self.condition.notify()
 
+    def update_groups(self, profiles):
+        with self.condition:
+            self.groups = {name: profile for name, profile in profiles.items()
+                           if set(profile["members"]) <= self.desired.keys()}
+
+    def pilot(self, name, rgb):
+        cmd = rgb_command(rgb)
+        wire, = encode(updated_state(initial_state(), cmd), True)
+        with self.condition:
+            if name not in self.groups:
+                raise ValueError("Unknown or incomplete group")
+            self.pending[(name, "pilot")] = Command(wire)
+            self.condition.notify()
+
+    def _take_group(self, first):
+        if not self.groups or not self.send_group or not self.pending[first].frame:
+            return None
+        dirty, effective = [], {}
+        for (lamp, kind), cmd in self.pending.items():
+            if kind == "set" and cmd.frame:
+                wire = self.frame_targets[lamp]
+                effective[lamp] = wire
+                if cmd.force or self.last_frame.get(lamp, (None,))[0] != wire:
+                    dirty.append(lamp)
+        if first[0] not in dirty:
+            return None
+        for lamp, wire in self.frame_targets.items():
+            if ((lamp, "set") not in self.pending and self.last_frame.get(lamp, (None,))[0] == wire
+                    and encode(self.desired[lamp], True) == wire):
+                effective[lamp] = wire
+        groups = {n: p for n, p in self.groups.items() if self.group_retry_after.get(n, 0) <= self.clock()}
+        name = choose_group(first[0], dirty, effective, groups)
+        if name is None:
+            return None
+        members = tuple(groups[name]["members"])
+        commands = {lamp: self.pending.pop((lamp, "set")) for lamp in members if (lamp, "set") in self.pending}
+        return name, members, commands
+
+    def _apply_group(self, name, members, commands):
+        wire, = encode(next(iter(commands.values())).value, True)
+        try:
+            self.send_group(name, members, wire, False)
+        except Exception:
+            LOG.warning("Group %s failed; using individual targets", name, exc_info=True)
+            with self.condition:
+                self.group_retry_after[name] = self.clock() + 60
+                for lamp in members:
+                    self.last_frame.pop(lamp, None)
+                for lamp, cmd in commands.items():
+                    key = (lamp, "set")
+                    if key not in self.pending and self.frame_targets.get(lamp) == encode(cmd.value, True):
+                        self.pending[key] = cmd
+            return
+        self.record_sent({lamp: cmd.value for lamp, cmd in commands.items()}, True)
+
     def process_next(self):
         with self.condition:
             timeout = max(0, self.next_save - self.clock()) if self.state_dirty else None
@@ -218,13 +311,21 @@ class LampService:
                 self._release_pixels(list(self.frame_targets))
                 if not self.pending:
                     return
-            key, command = self.pending.popitem(last=False)
-            self.in_flight = (key, command)
+            key = next(iter(self.pending))
+            group = self._take_group(key)
+            if group:
+                self.in_flight = {(lamp, "set"): cmd for lamp, cmd in group[2].items()}
+            else:
+                command = self.pending.pop(key)
+                self.in_flight = {key: command}
         lamp, kind = key
         try:
+            if group:
+                self._apply_group(*group)
+                return
             self._execute(lamp, kind, command)
         except Exception:
-            if not command.frame:
+            if group or not command.frame:
                 raise
             LOG.warning("xLights cue failed for %s (attempt %s)", lamp, command.attempt, exc_info=True)
             with self.condition:
@@ -237,11 +338,24 @@ class LampService:
                         del self.frame_targets[lamp]
         finally:
             with self.condition:
-                self.in_flight = None
+                self.in_flight.clear()
 
     def _execute(self, lamp, kind, command):
         value = command.value
-        if kind == "timer":
+        if kind == "pilot":
+            with self.condition:
+                members = tuple(self.groups[lamp]["members"])
+            self.send_group(lamp, members, value, True)
+            with self.condition:
+                for member in members:
+                    self.last_frame.pop(member, None)
+                    queued = self.pending.get((member, "set"))
+                    if queued and queued.frame:
+                        queued.force = True
+                    else:
+                        self.frame_targets.pop(member, None)
+            LOG.warning("Completed one local group pilot command for %s", lamp)
+        elif kind == "timer":
             self.send(lamp, dp_val(7, value))
         elif kind == "dnd":
             self.send(lamp, "2211%02x" % (value == "ON"))
@@ -262,14 +376,19 @@ class LampService:
         except Exception:
             self.last_frame.pop(lamp, None)
             raise
-        self.last_frame[lamp] = signature, self.clock()
+        self.record_sent({lamp: state}, frame_cue)
+
+    def record_sent(self, states, frame_cue):
+        sent_at = self.clock()
         with self.condition:
-            changed = self.transmitted.get(lamp) != state
-            self.transmitted[lamp] = state
-        self.state_dirty |= changed
+            for lamp, state in states.items():
+                self.last_frame[lamp] = encode(state, True), sent_at
+                self.state_dirty |= self.transmitted.get(lamp) != state
+            self.transmitted.update(states)
         if not frame_cue or self.clock() >= self.next_save:
             self.save_state()
-        self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
+        for lamp, state in states.items():
+            self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
 
     def save_state(self):
         if not self.state_dirty:
@@ -322,23 +441,49 @@ def main():
     token = json.loads((data / "options.json").read_bytes())["api_token"]
     cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tuya-beacon-mqtt")
 
+    def request_bridge(url, body=None):
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        request = urllib.request.Request(url, json.dumps(body).encode() if body else None, headers)
+        with urllib.request.urlopen(request, timeout=30 if body else 3) as response:
+            result = json.load(response)
+        if result.get("ok") is not True:
+            raise RuntimeError("Bridge did not confirm the request")
+        return result
+
     def send(lamp, frame):
         body = {"raw_dps": frame}
         target = cfg["lamps"][lamp].get("target")
         if target:
             body["target"] = target
-        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
-        request = urllib.request.Request(cfg["bridge_url"], json.dumps(body).encode(), headers)
-        with urllib.request.urlopen(request, timeout=30) as response:
-            if json.load(response).get("ok") is not True:
-                raise RuntimeError("Bridge did not confirm transmission")
+        request_bridge(cfg["bridge_url"], body)
 
-    service = LampService(cfg["lamps"], send, cli.publish, data / "mqtt-transmitted.json")
+    def send_group(group, members, frame, pilot):
+        request_bridge(cfg["bridge_url"], {"group": group, "members": members,
+                                            "raw_dps": frame, "pilot": pilot})
+
+    service = LampService(cfg["lamps"], send, cli.publish, data / "mqtt-transmitted.json", send_group=send_group)
+    stop_refresh = threading.Event()
+
+    def refresh_groups():
+        url = cfg["bridge_url"].rsplit("/", 1)[0] + "/status"
+        while not stop_refresh.is_set():
+            try:
+                status = request_bridge(url)
+                service.update_groups(status.get("groups", {}) if status.get("ready") else {})
+                interval = 60
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                service.update_groups({})
+                interval = 5
+            stop_refresh.wait(interval)
     session = None
     cli.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
 
     def on_message(client, userdata, msg):
         try:
+            if msg.topic.startswith("tuya_beacon/xlights/group_test/"):
+                if not msg.retain:
+                    service.pilot(msg.topic.rsplit("/", 1)[1], json.loads(msg.payload)["rgb"])
+                return
             if msg.topic == FRAME_TOPIC:
                 if not msg.retain and session:
                     frame = json.loads(msg.payload)
@@ -361,6 +506,7 @@ def main():
             client.subscribe("tuya_beacon/+/" + suffix)
         session = uuid.uuid4().hex
         client.subscribe(FRAME_TOPIC)
+        client.subscribe("tuya_beacon/xlights/group_test/+")
         client.publish(STATUS_TOPIC, json.dumps({"session": session, "lamps": list(cfg["lamps"])}),
                        qos=1, retain=True)
         discovery(client, cfg)
@@ -380,7 +526,10 @@ def main():
     cli.on_disconnect = on_disconnect
     worker = threading.Thread(target=service.worker, daemon=True)
     worker.start()
+    threading.Thread(target=refresh_groups, daemon=True).start()
+
     def shutdown(signum, frame):
+        stop_refresh.set()
         with service.condition:
             service.stopping = True
             service.condition.notify()

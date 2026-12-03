@@ -26,7 +26,7 @@ trap 'rm -f "$stage/bridge.yaml" "$stage/mqtt.yaml"; rmdir "$stage"' EXIT
 if [ "$mqtt_only" = false ]; then
     check_addon "$bridge" "$bridge/app/tuya_beacon_bridge/bridge.py"
     awk '
-    /^version:/ {print "version: \"0.3.3\""; versions++; next}
+    /^version:/ {print "version: \"0.4.0\""; versions++; next}
     /^  repeat_count:/ {next}
     {print}
     /^  transmit_seconds:/ {
@@ -36,7 +36,7 @@ if [ "$mqtt_only" = false ]; then
     END {if (versions != 1 || schemas != 1 || defaults != 1) exit 1}
 ' "$bridge/config.yaml" > "$stage/bridge.yaml"
 fi
-awk '/^version:/ {print "version: \"1.2.0\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
+awk '/^version:/ {print "version: \"1.3.0\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
 
 install_file() {
     cp "$1" "$2.new"
@@ -48,4 +48,4 @@ if [ "$mqtt_only" = false ]; then
 fi
 install_file "$src/mqtt/beacon_mqtt.py" "$mqtt/beacon_mqtt.py"
 install_file "$stage/mqtt.yaml" "$mqtt/config.yaml"
-echo "Staged MQTT 1.2.0. Reload the add-on store and apply available updates."
+echo "Staged MQTT 1.3.0. Reload the add-on store and apply available updates."

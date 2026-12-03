@@ -72,17 +72,16 @@ use their saved per-lamp counters.
 Tuya documents multi-hop relaying for standard-power Beacon Mesh devices. Firmware determines which
 features a product implements.
 
-Group commands would require verified group membership and
-a supported group command format. They could reduce airtime for shared cues such as blackouts.
-Independently colored pixels still need individual values.
+Bridge 0.4.0 and MQTT 1.3.0 can send a shared blackout or RGB cue to a provisioned group.
+Independently colored pixels keep their individual targets.
 [Tuya Beacon Mesh capabilities](https://developer.tuya.com/en/docs/iot-device-dev/bluetooth_software_map_beacon?id=Kc6i3c6r69ann)
 
 ### xLights
 
 MQTT 1.2.0 can take one RGB snapshot from the locally merged sACN universe. The adapter sends the
 first waiting bulb immediately and takes one turn per changed bulb. New cues replace a bulb's queued
-color. The output uses the existing bridge, pairing and repeat setting. A uniform eight-pixel change
-can still require eight Bluetooth transmissions.
+color. The output uses the existing bridge, pairing and repeat setting. Unicast takes one
+transmission per changed pixel at repeat count 1. A verified group can take one for all its members.
 
 1. Stage MQTT with `sh tools/stage-ha-addons.sh --mqtt-only`, reload the HA add-on store, and update
    the MQTT add-on. Copy `homeassistant/custom_components/xlights_beacon` into
@@ -123,6 +122,28 @@ The frame output requires an active sACN source on all three channels of each pi
 black pixel turns the bulb off. When a source disappears, the service drops that pixel's pending
 cue and the bulb holds its last transmitted state. The frame topic is non-retained. After a restart
 the service requests the current live frame. Regular HA light controls remain available.
+
+#### Native Bluetooth groups
+
+Keep one pixel per bulb in xLights. Create the desired groups in Tuya Smart, for example all eight,
+odds, evens, first four and last four. Group membership stays fixed during the show. When a frame
+arrives, the worker finds the smallest set of sends covering its changed pixels. Every member of a
+selected group must have the same encoded color and brightness. A missing pixel or a manual
+override can rule out a group. A rejected group send returns the pending colors to the queue.
+
+Install both add-on updates with `sh tools/stage-ha-addons.sh`. Put a private `groups.json` beside
+the bridge's `targets.json` using `bridge-patch/groups.example.json` as a template. Give each
+group a unique controller source ID, its confirmed on-air destination, and the exact MQTT IDs of
+its members. Populate `local_key` and `beacon_key` from the named group's Tuya `local_key` and
+`group_key`. The bridge keeps its own persistent transmission counter for each group controller.
+[Tuya group details API](https://developer.tuya.com/en/docs/cloud/ab0ff646f2?id=Kcp2ky1whbuht)
+
+Start with `verified: []`. Once the MQTT worker has loaded the profile, publish a non-retained
+`{"rgb":[0,0,0]}` and then `{"rgb":[0,255,0]}` to `tuya_beacon/xlights/group_test/<group>`.
+Set `verified` to the operations the intended bulbs visibly followed, such as
+`["blackout", "rgb"]`. Clearing the list restores individual sends. The service refreshes profiles
+every minute and on startup. Recheck the membership before enabling an edited group.
+The bridge status shows `completed_group_commands` and `completed_advertisements`.
 
 ## License
 

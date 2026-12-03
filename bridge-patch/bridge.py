@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,6 +26,7 @@ from .protocol import (
     dp_colour,
     dp_on_off,
     expected_on_air_advertisement,
+    parse_beacon_key,
     parse_local_key,
     parse_node_id,
     parse_p2_frame,
@@ -170,7 +172,10 @@ class TuyaBeaconBridge:
         self._command_lock = threading.Lock()
         self._target_lock = threading.Lock()  # Local patch
         self._cur_target = None
+        self._cur_group = None
+        self.targets_path = Path("/data/targets.json")
         self._completed_advertisements = 0
+        self._completed_group_commands = {}
         self._last_seen: str | None = None
         self._last_error: str | None = None
         self._beacon_key = config.beacon_key
@@ -336,8 +341,42 @@ class TuyaBeaconBridge:
                 frame.sequence,
             )
 
+    def _groups(self):
+        """Load only explicitly provisioned, named groups alongside the lamp target file."""
+        path = self.targets_path.resolve().with_name("groups.json")
+        if not path.is_file():
+            return {}
+        groups = json.loads(path.read_bytes())
+        reserved = {self.config.source_id}
+        if self.targets_path.is_file():
+            for target in json.loads(self.targets_path.read_bytes()).values():
+                reserved.add(parse_node_id(str(target["source_id"])))
+        addresses = set()
+        for name, group in groups.items():
+            address = parse_node_id(group["address"])
+            source = parse_node_id(group["source_id"])
+            members = group["members"]
+            if (not re.fullmatch(r"[a-z0-9_]+", name) or not 0xff01 <= address < 0xffff
+                    or address in addresses or not 0 < source < 0x8000 or source in reserved
+                    or not isinstance(members, list) or len(members) < 2 or len(members) != len(set(members))
+                    or not all(re.fullmatch(r"[a-z0-9_]+", m) for m in members)
+                    or not isinstance(group["verified"], list)
+                    or not set(group["verified"]) <= {"blackout", "rgb"}):
+                raise ValueError("Invalid Beacon group address, source, membership or verified operations")
+            parse_local_key(group["local_key"])
+            parse_beacon_key(group["beacon_key"])
+            addresses.add(address)
+            reserved.add(source)
+        return groups
+
     def status(self) -> dict[str, Any]:
         """Return diagnostics without keys, plaintext, ciphertext, or samples."""
+        try:
+            groups = {name: {"members": g["members"], "verified": g["verified"]}
+                      for name, g in self._groups().items()}
+        except (OSError, ValueError, KeyError, AttributeError, TypeError):
+            groups = {}
+            _LOGGER.warning("Invalid groups.json; group scheduling is disabled")
         with self._lock:
             confirmed = self._beacon_key is not None and self._target_node_id is not None
             return {
@@ -354,6 +393,8 @@ class TuyaBeaconBridge:
                 ),
                 "repeat_count": self.config.repeat_count,
                 "completed_advertisements": self._completed_advertisements,
+                "completed_group_commands": dict(self._completed_group_commands),
+                "groups": groups,
                 "control_enabled": self.config.control_enabled,
                 "ready": self.config.control_enabled and confirmed,
                 "assumed_state": True,
@@ -411,9 +452,17 @@ class TuyaBeaconBridge:
         name, source_id, local_key = "lamp1", self.config.source_id, self.config.local_key
         if self._cur_target:
             name, target_node_id, local_key, source_id = self._cur_target
+        if self._cur_group:
+            group = self._cur_group
+            target_node_id = parse_node_id(group["address"])
+            source_id = parse_node_id(group["source_id"])
+            name = f"{source_id:04X}"
+            local_key = parse_local_key(group["local_key"])
+            beacon_key = parse_beacon_key(group["beacon_key"])
         with self._lock:
-            lamps = self._state.setdefault("lamps", {})
-            entry = lamps.setdefault(name, {"sequence": int(self._state.get("sequence", -1))})
+            counters = self._state.setdefault("groups" if self._cur_group else "lamps", {})
+            initial = -1 if self._cur_group else int(self._state.get("sequence", -1))
+            entry = counters.setdefault(name, {"sequence": initial})
             sequence = (int(entry["sequence"]) + 1) & 0xFFFF
             # Persist before transmission. Burning a sequence after an I/O
             # error is safe; reusing an accepted sequence is not.
@@ -444,17 +493,38 @@ class TuyaBeaconBridge:
         target = payload.get("target")
         with self._target_lock:
             self._cur_target = None
+            self._cur_group = None
+            if payload.get("group"):
+                name = payload["group"]
+                group = self._groups().get(name)
+                if target or not group or set(payload.get("members", [])) != set(group["members"]):
+                    raise ValueError("Unknown Beacon group or group membership changed")
+                frame = payload.get("raw_dps", "")
+                if frame == "011100":
+                    operation = "blackout"
+                elif isinstance(frame, str) and re.fullmatch(r"0111010241010b04[0-9a-f]{8}", frame):
+                    operation = "rgb"
+                else:
+                    raise ValueError("Groups accept only blackout and RGB frames")
+                if payload.get("pilot") is not True and operation not in group["verified"]:
+                    raise ValueError("Group operation has not passed its physical pilot")
+                self._cur_group = group
             if target:
                 import json as _json
                 from .protocol import parse_local_key as _plk
-                entry = _json.loads(Path("/data/targets.json").read_text())[str(target)]
+                entry = _json.loads(self.targets_path.read_text())[str(target)]
                 if not entry.get("source_id"):
                     raise ValueError(f"targets.json: {target} needs its own source_id")
                 self._cur_target = (str(target), int(entry["node_id"]), _plk(str(entry["local_key"])), str(entry["source_id"]))
             try:
-                return self._command_inner(payload)
+                result = self._command_inner(payload)
+                if self._cur_group:
+                    with self._lock:
+                        self._completed_group_commands[name] = self._completed_group_commands.get(name, 0) + 1
+                return result
             finally:
                 self._cur_target = None
+                self._cur_group = None
 
     def _command_inner(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Apply one Home Assistant light command."""
