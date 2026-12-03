@@ -19,6 +19,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 
 from .client import BridgeClient, BridgeError
+from .devices import sync_lamp_devices
 from .frames import (
     FramePublisher,
     LightDispatcher,
@@ -191,6 +192,7 @@ class FrameRouter:
                 if (self.managed, self.revision) != (managed, revision):
                     self.stream = uuid4().hex
                 self.managed, self.revision = managed, revision
+                sync_lamp_devices(self.hass, self.entry.entry_id, inventory["lamps"] if managed else [])
             except (BridgeError, ValueError, KeyError, TypeError):
                 LOG.debug("Beacon inventory refresh will retry")
             requested = {self.entry.data["universe"], *(r.universe for r in self.routes)}

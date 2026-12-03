@@ -27,8 +27,11 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 ### Guided setup for Home Assistant OS
 
 The setup wizard works with Bridge **0.5.1**, Beacon MQTT **1.4.0**, and the
-**xLights Beacon** integration **1.1.2**. The two apps share one inventory.
+**xLights Beacon** integration **1.1.3**. The two apps share one inventory.
 Adding a light takes effect while the apps and Home Assistant are running.
+Under **Settings → Devices & services → xLights Beacon**, each enrolled
+bulb shows its universe and RGB channels. Open a bulb and choose **Visit**
+to reach its original light controls once Home Assistant has discovered them.
 
 1. From a checkout of this release in HA Terminal, run `sh tools/install-ha.sh`.
    This stages both local apps and the HA integration, and installs the pinned

@@ -27,6 +27,7 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
         self.config_flow = importlib.import_module("custom_components.xlights_beacon.config_flow")
         self.hass = HomeAssistant(self.temp.name)
         self.hass.config_entries = ConfigEntries(self.hass, {})
+        await self.hass.config_entries.async_initialize()
         self.snapshot = {"revision": 0, "managed": False, "lamps": [], "reservations": [], "groups": [],
                          "legacy_targets": [], "mesh_key_available": False}
         self.requests = []
@@ -85,6 +86,54 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
         flow.hass, flow.handler, flow.flow_id = self.hass, self.entry.entry_id, "wizard-test"
         flow.context = {}
         return flow
+
+    async def test_bulb_list_tracks_inventory_and_links_existing_controls(self):
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        from custom_components.xlights_beacon.devices import sync_lamp_devices
+
+        dr.async_setup(self.hass)
+        await dr.async_load(self.hass, load_empty=True)
+        await er.async_load(self.hass, load_empty=True)
+        devices = dr.async_get(self.hass)
+        entities = er.async_get(self.hass)
+        source = ConfigEntry(domain="mqtt", title="MQTT", source="user", version=1, minor_version=1,
+                             unique_id=None, discovery_keys=MappingProxyType({}), options={},
+                             subentries_data=None, data={})
+        self.hass.config_entries._entries[source.entry_id] = source
+        bulb = devices.async_get_or_create(config_entry_id=source.entry_id, identifiers={("mqtt", "porch")})
+        front = entities.async_get_or_create("light", "mqtt", "wifi-test", config_entry=source, device_id=bulb.id)
+        lamps = [{"id": "front", "name": "Front1", "transport": "ha", "entity_registry_id": front.id,
+                  "universe": 1, "start_channel": 25},
+                 {"id": "path", "name": "PathLight1", "transport": "beacon", "mapped": False}]
+
+        def listings():
+            return {d.name: d for d in dr.async_entries_for_config_entry(devices, self.entry.entry_id)}
+
+        def sync():
+            sync_lamp_devices(self.hass, self.entry.entry_id, lamps)
+
+        sync()
+        front_listing = listings()["Front1"]
+        self.assertEqual(front_listing.model, "Universe 1 · RGB 25–27")
+        self.assertEqual(front_listing.configuration_url, f"homeassistant://config/devices/device/{bulb.id}")
+        self.assertIsNone(listings()["PathLight1"].configuration_url)
+        self.assertEqual(listings()["PathLight1"].model, "Unmapped")
+        # MQTT discovery may register the physical light after its inventory row appears.
+        path = devices.async_get_or_create(config_entry_id=source.entry_id, identifiers={("mqtt", "path")})
+        entities.async_get_or_create("light", "mqtt", "tuya_beacon_path_light", config_entry=source, device_id=path.id)
+        lamps[0].update(name="Front", start_channel=28)
+        sync()
+        self.assertEqual(listings()["Front"].id, front_listing.id)
+        self.assertEqual(listings()["Front"].model, "Universe 1 · RGB 28–30")
+        self.assertEqual(listings()["PathLight1"].configuration_url, f"homeassistant://config/devices/device/{path.id}")
+        with patch.object(devices, "async_update_device") as update:
+            sync()
+            update.assert_not_called()
+        lamps.pop(0)
+        sync()
+        self.assertEqual(set(listings()), {"PathLight1"})
+        self.assertIsNotNone(devices.async_get(bulb.id))
+        self.assertEqual(entities.async_get(front.id).device_id, bulb.id)
 
     async def test_manual_draft_resumes_and_discovery_does_not_create_a_light(self):
         flow = self.flow()
