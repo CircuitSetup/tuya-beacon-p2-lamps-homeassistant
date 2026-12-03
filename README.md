@@ -1,4 +1,4 @@
-# Tuya Beacon P2 lamps in Home Assistant - local control
+# Tuya Beacon P2 in Home Assistant with xLights Support
 
 [![Add the CircuitSetup repository to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FCircuitSetup%2FxLights-for-Tuya-Beacon-and-Wi-Fi-Lights)
 
