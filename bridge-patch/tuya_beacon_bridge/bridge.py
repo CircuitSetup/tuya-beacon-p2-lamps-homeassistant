@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .inventory import Inventory
 from .mgmt import LegacyAdvertiser
 from .protocol import (
     PROTOCOL_NAME,
@@ -42,6 +43,12 @@ class BridgeError(RuntimeError):
 class NotReadyError(BridgeError):
     """Control was requested before the safety gates passed."""
 
+    http_status = 409
+
+    @property
+    def public_message(self):
+        return str(self)
+
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
@@ -64,7 +71,7 @@ def _packet_option(options: dict[str, Any], name: str) -> bytes | None:
 @dataclass(frozen=True, slots=True)
 class BridgeConfig:
     target_mac: str
-    local_key: bytes
+    local_key: bytes | None
     beacon_key: bytes | None
     api_token: str
     target_node_id: int | None
@@ -86,16 +93,19 @@ class BridgeConfig:
 
     @classmethod
     def from_options(cls, options: dict[str, Any], data_dir: Path = Path("/data")) -> BridgeConfig:
-        local_key = parse_local_key(str(options.get("local_key", "")))
+        raw_key = options.get("local_key")
+        local_key = parse_local_key(str(raw_key)) if raw_key else None
         token = str(options.get("api_token", ""))
         if len(token) < 24:
             raise ValueError("api_token must contain at least 24 characters")
-        mac = str(options.get("target_mac", "")).upper().replace("-", ":")
+        mac = str(options.get("target_mac") or "").upper().replace("-", ":")
+        if bool(mac) != (local_key is not None):
+            raise ValueError("Provide both the legacy target MAC and local key or leave both empty")
         parts = mac.split(":")
-        if len(parts) != 6 or any(
+        if mac and (len(parts) != 6 or any(
             len(part) != 2 or any(char not in "0123456789ABCDEF" for char in part)
             for part in parts
-        ):
+        )):
             raise ValueError("target_mac must be a six-byte Bluetooth address")
 
         off_packet = _packet_option(options, "key_derivation_off_packet")
@@ -107,6 +117,8 @@ class BridgeConfig:
         target_node_id: int | None = None
         confirmation_source: str | None = None
         if off_packet is not None and on_packet is not None:
+            if local_key is None:
+                raise ValueError("Legacy provisioning requires a configured local key")
             off_key = derive_beacon_key(off_packet, local_key, dp_on_off(False))
             on_key = derive_beacon_key(on_packet, local_key, dp_on_off(True))
             if off_key != on_key:
@@ -139,7 +151,7 @@ class BridgeConfig:
             target_node_id=target_node_id,
             source_id=parse_node_id(str(options.get("source_id", "7FFE")), "source ID"),
             controller_index=int(options.get("controller_index", 0)),
-            scan_enabled=bool(options.get("scan_enabled", True)),
+            scan_enabled=local_key is not None and bool(options.get("scan_enabled", True)),
             advertising_instance=int(options.get("advertising_instance", 12)),
             advertising_interval_ms=int(options.get("advertising_interval_ms", 100)),
             tx_power_dbm=int(options.get("tx_power_dbm", 7)),
@@ -170,10 +182,10 @@ class TuyaBeaconBridge:
         )
         self._lock = threading.RLock()
         self._command_lock = threading.Lock()
-        self._target_lock = threading.Lock()  # Local patch
+        self._target_lock = threading.RLock()
         self._cur_target = None
         self._cur_group = None
-        self.targets_path = Path("/data/targets.json")
+        self.targets_path = config.state_path.with_name("targets.json")
         self._completed_advertisements = 0
         self._completed_group_commands = {}
         self._last_seen: str | None = None
@@ -183,9 +195,10 @@ class TuyaBeaconBridge:
         self._confirmation_source = config.confirmation_source
         self._provisioning_candidates: dict[tuple[bytes, int], set[bool]] = {}
         self._provisioning_observed: set[bool] = set()
-        if self._beacon_key is None:
+        if self._beacon_key is None and config.local_key is not None:
             self._load_provisioning()
         self._state = self._load_state()
+        self.inventory = Inventory(self)
 
     def _local_key_fingerprint(self) -> str:
         return hashlib.sha256(self.config.local_key).hexdigest()
@@ -255,6 +268,8 @@ class TuyaBeaconBridge:
 
     def on_packet(self, packet: bytes, address: str) -> None:
         """Provision from or decrypt one raw P2 advertisement."""
+        if self.config.local_key is None:
+            return
         with self._lock:
             beacon_key = self._beacon_key
             target_node_id = self._target_node_id
@@ -341,13 +356,13 @@ class TuyaBeaconBridge:
                 frame.sequence,
             )
 
-    def _groups(self):
+    def _legacy_groups(self):
         """Load only explicitly provisioned, named groups alongside the lamp target file."""
         path = self.targets_path.resolve().with_name("groups.json")
         if not path.is_file():
             return {}
         groups = json.loads(path.read_bytes())
-        reserved = {self.config.source_id}
+        reserved = {self.config.source_id} if self.config.local_key is not None else set()
         if self.targets_path.is_file():
             for target in json.loads(self.targets_path.read_bytes()).values():
                 reserved.add(parse_node_id(str(target["source_id"])))
@@ -373,10 +388,11 @@ class TuyaBeaconBridge:
         """Return diagnostics without keys, plaintext, ciphertext, or samples."""
         try:
             groups = {name: {"members": g["members"], "verified": g["verified"]}
-                      for name, g in self._groups().items()}
+                      for name, g in self.inventory.groups().items()}
         except (OSError, ValueError, KeyError, AttributeError, TypeError):
             groups = {}
             _LOGGER.warning("Invalid groups.json; group scheduling is disabled")
+        managed_beacon_ready = self.inventory.beacon_ready()
         with self._lock:
             confirmed = self._beacon_key is not None and self._target_node_id is not None
             return {
@@ -396,7 +412,7 @@ class TuyaBeaconBridge:
                 "completed_group_commands": dict(self._completed_group_commands),
                 "groups": groups,
                 "control_enabled": self.config.control_enabled,
-                "ready": self.config.control_enabled and confirmed,
+                "ready": self.config.control_enabled and (confirmed or managed_beacon_ready),
                 "assumed_state": True,
                 "last_error": self._last_error,
                 "adapter": {
@@ -432,8 +448,6 @@ class TuyaBeaconBridge:
     def _ensure_ready(self) -> None:
         if not self.config.control_enabled:
             raise NotReadyError("control is disabled in the app configuration")
-        if self._beacon_key is None or self._target_node_id is None:
-            raise NotReadyError("provisioning is incomplete; send OFF and ON in Smart Life")
 
     def _emit_datapoint(self, payload: bytes) -> int:
         # Every repetition keeps the existing independent per-lamp sequence allocation.
@@ -443,26 +457,39 @@ class TuyaBeaconBridge:
         return sequence
 
     def _emit_datapoint_once(self, payload: bytes) -> int:
-        beacon_key = self._beacon_key
-        target_node_id = self._target_node_id
-        if beacon_key is None or target_node_id is None:
-            raise NotReadyError("provisioning is incomplete")
-        # Local patch: every lamp has its OWN source ID and OWN sequence counter
-        # (state["lamps"][name]["sequence"]), so traffic to one lamp never moves another lamp's counter.
-        name, source_id, local_key = "lamp1", self.config.source_id, self.config.local_key
-        if self._cur_target:
-            name, target_node_id, local_key, source_id = self._cur_target
-        if self._cur_group:
-            group = self._cur_group
+        group = self._cur_group
+        target = self._cur_target
+        if group:
             target_node_id = parse_node_id(group["address"])
             source_id = parse_node_id(group["source_id"])
-            name = f"{source_id:04X}"
+            counter = f"{source_id:04X}"
             local_key = parse_local_key(group["local_key"])
             beacon_key = parse_beacon_key(group["beacon_key"])
+        elif target:
+            target_node_id, source_id = target["node_id"], target["source_id"]
+            local_key = parse_local_key(target["local_key"])
+            beacon_key = parse_beacon_key(target["beacon_key"]) if target.get("beacon_key") else None
+            if target.get("legacy"):
+                counter = target["target"] if target["target"] is not None else "lamp1"
+                with self._lock:
+                    if beacon_key is None and self.config.local_key is not None and (
+                        target["mesh_key_fingerprint"] == self._local_key_fingerprint()
+                    ):
+                        beacon_key = self._beacon_key
+                        if target["target"] is None:
+                            target_node_id = self._target_node_id
+            else:
+                counter = f"inventory:{source_id:04X}"
+        else:
+            target_node_id, source_id = self._target_node_id, self.config.source_id
+            counter, local_key, beacon_key = "lamp1", self.config.local_key, self._beacon_key
+        if target_node_id is None or beacon_key is None or local_key is None:
+            raise NotReadyError("Beacon target provisioning is incomplete")
         with self._lock:
-            counters = self._state.setdefault("groups" if self._cur_group else "lamps", {})
-            initial = -1 if self._cur_group else int(self._state.get("sequence", -1))
-            entry = counters.setdefault(name, {"sequence": initial})
+            counters = self._state.setdefault("groups" if group else "lamps", {})
+            legacy_lamp = not group and (target is None or target.get("legacy"))
+            initial = self._state["sequence"] if legacy_lamp else -1
+            entry = counters.setdefault(counter, {"sequence": initial})
             sequence = (int(entry["sequence"]) + 1) & 0xFFFF
             # Persist before transmission. Burning a sequence after an I/O
             # error is safe; reusing an accepted sequence is not.
@@ -488,16 +515,17 @@ class TuyaBeaconBridge:
         return sequence
 
     def command(self, payload: dict[str, Any]) -> dict[str, Any]:
-        # Local patch: optional "target" -> other lamp (node + its Local Key) from /data/targets.json; shared sequence counter
-        # One lock around target selection + numbering + transmission: concurrent HTTP requests can never mix lamps.
         target = payload.get("target")
         with self._target_lock:
-            self._cur_target = None
-            self._cur_group = None
-            if payload.get("group"):
-                name = payload["group"]
-                group = self._groups().get(name)
-                if target or not group or set(payload.get("members", [])) != set(group["members"]):
+            name = payload.get("group")
+            if name:
+                if not isinstance(name, str):
+                    raise ValueError("Group ID must be text")
+                group = self.inventory.groups().get(name)
+                members = payload.get("members", [])
+                if (target is not None or not group or not isinstance(members, list)
+                        or not all(isinstance(member, str) for member in members)
+                        or len(members) != len(group["members"]) or set(members) != set(group["members"])):
                     raise ValueError("Unknown Beacon group or group membership changed")
                 frame = payload.get("raw_dps", "")
                 if frame == "011100":
@@ -509,22 +537,28 @@ class TuyaBeaconBridge:
                 if payload.get("pilot") is not True and operation not in group["verified"]:
                     raise ValueError("Group operation has not passed its physical pilot")
                 self._cur_group = group
-            if target:
-                import json as _json
-                from .protocol import parse_local_key as _plk
-                entry = _json.loads(self.targets_path.read_text())[str(target)]
-                if not entry.get("source_id"):
-                    raise ValueError(f"targets.json: {target} needs its own source_id")
-                self._cur_target = (str(target), int(entry["node_id"]), _plk(str(entry["local_key"])), str(entry["source_id"]))
+            else:
+                if target is not None and not isinstance(target, str):
+                    raise ValueError("Target ID must be text")
+                self._cur_target = self.inventory.target(target)
             try:
                 result = self._command_inner(payload)
                 if self._cur_group:
+                    if payload.get("pilot") is True:
+                        self.inventory.record_pilot(group, operation)
                     with self._lock:
                         self._completed_group_commands[name] = self._completed_group_commands.get(name, 0) + 1
                 return result
             finally:
                 self._cur_target = None
                 self._cur_group = None
+
+    def _identify_profile(self, profile, raw_dps):
+        self._cur_target = profile
+        try:
+            return self._command_inner({"raw_dps": raw_dps})
+        finally:
+            self._cur_target = None
 
     def _command_inner(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Apply one Home Assistant light command."""

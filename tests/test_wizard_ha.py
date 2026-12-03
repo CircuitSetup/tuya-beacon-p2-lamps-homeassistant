@@ -1,0 +1,367 @@
+import importlib.util
+import json
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+from unittest.mock import patch
+
+
+if importlib.util.find_spec("homeassistant.config_entries") is None:
+    raise unittest.SkipTest("Home Assistant Core is required to exercise the setup forms")
+
+from homeassistant import loader
+from homeassistant.config_entries import ConfigEntries, ConfigEntry, ConfigEntryDisabler
+from homeassistant.core import HomeAssistant
+from aiohttp import ClientSession, web
+
+class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        source = str(Path(__file__).resolve().parents[1] / "homeassistant")
+        sys.path.insert(0, source)
+        self.addCleanup(sys.path.remove, source)
+        self.config_flow = importlib.import_module("custom_components.xlights_beacon.config_flow")
+        self.hass = HomeAssistant(self.temp.name)
+        self.hass.config_entries = ConfigEntries(self.hass, {})
+        await self.hass.config_entries.async_initialize()
+        self.snapshot = {"revision": 0, "managed": False, "lamps": [], "reservations": [], "groups": [],
+                         "legacy_targets": [], "mesh_key_available": False}
+        self.requests = []
+        app = web.Application()
+        app.router.add_route("*", "/v1/{endpoint}", self.bridge)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        session = ClientSession()
+        self.addAsyncCleanup(session.close)
+        session_provider = patch("custom_components.xlights_beacon.config_flow.async_get_clientsession",
+                                 return_value=session)
+        session_provider.start()
+        self.addCleanup(session_provider.stop)
+        entry = ConfigEntry(domain="xlights_beacon", title="Test", source="user", version=1, minor_version=1,
+                            unique_id=None, discovery_keys=MappingProxyType({}), options={}, subentries_data=None,
+                            data={"bridge_token": "abcdefghijklmnopqrstuvwx", "controller_host": "test.local",
+                                  "universe": 1, "bridge_url": f"http://127.0.0.1:{runner.addresses[0][1]}"})
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        self.entry = entry
+
+    async def bridge(self, request):
+        if request.headers.get("Authorization") != "Bearer abcdefghijklmnopqrstuvwx":
+            raise web.HTTPUnauthorized
+        endpoint = request.match_info["endpoint"]
+        if request.method == "GET" and endpoint == "inventory":
+            return web.json_response(self.snapshot)
+        body = await request.json()
+        self.requests.append((endpoint, body))
+        if endpoint == "node_discovery":
+            if body == {"action": "start"}:
+                return web.json_response({"ok": True, "session": "test-session"})
+            if body == {"action": "check", "session": "test-session"}:
+                return web.json_response({"ok": True, "state": "found", "node_id": 42})
+        if endpoint == "identify" and body["lamp"]["node_id"] == "002A":
+            return web.json_response({"ok": True, "source_id": 32766})
+        if endpoint == "inventory" and body["op"] == "upsert" and body["revision"] == self.snapshot["revision"]:
+            self.snapshot["revision"] += 1
+            self.snapshot["managed"] = True
+            self.snapshot["lamps"].append({key: body["lamp"][key] for key in (
+                "id", "name", "transport", "universe", "start_channel")})
+            return web.json_response(self.snapshot)
+        if endpoint == "inventory" and body["op"] == "import" and body["revision"] == self.snapshot["revision"]:
+            imported = {**self.snapshot, "managed": True, "legacy_targets": [],
+                        "lamps": body["lamps"], "reservations": body["reservations"]}
+            if not body.get("preview"):
+                imported["revision"] += 1
+                self.snapshot = imported
+            return web.json_response(imported)
+        raise web.HTTPBadRequest
+
+    def flow(self):
+        flow = self.config_flow.BeaconOptionsFlow()
+        flow.hass, flow.handler, flow.flow_id = self.hass, self.entry.entry_id, "wizard-test"
+        flow.context = {}
+        return flow
+
+    async def test_display_name_migration_preserves_custom_titles_and_settings(self):
+        from custom_components.xlights_beacon import NAME, async_migrate_entry
+
+        original_data = dict(self.entry.data)
+        entry_id = self.entry.entry_id
+        for old, expected in [("xLights Beacon", NAME), ("Garden show", "Garden show")]:
+            with self.subTest(title=old):
+                self.hass.config_entries.async_update_entry(self.entry, title=old, minor_version=1)
+                self.assertTrue(await async_migrate_entry(self.hass, self.entry))
+                self.assertEqual(self.entry.title, expected)
+                self.assertEqual(self.entry.entry_id, entry_id)
+                self.assertEqual(self.entry.minor_version, 2)
+                self.assertEqual(self.entry.data, original_data)
+
+    async def test_bulb_list_tracks_inventory_and_links_existing_controls(self):
+        from homeassistant.helpers import device_registry as dr, entity_registry as er
+        from custom_components.xlights_beacon.devices import sync_lamp_devices
+
+        dr.async_setup(self.hass)
+        await dr.async_load(self.hass, load_empty=True)
+        await er.async_load(self.hass, load_empty=True)
+        devices = dr.async_get(self.hass)
+        entities = er.async_get(self.hass)
+        source = ConfigEntry(domain="mqtt", title="MQTT", source="user", version=1, minor_version=1,
+                             unique_id=None, discovery_keys=MappingProxyType({}), options={},
+                             subentries_data=None, data={})
+        self.hass.config_entries._entries[source.entry_id] = source
+        bulb = devices.async_get_or_create(config_entry_id=source.entry_id, identifiers={("mqtt", "porch")})
+        front = entities.async_get_or_create("light", "mqtt", "wifi-test", config_entry=source, device_id=bulb.id)
+        lamps = [{"id": "front", "name": "Front1", "transport": "ha", "entity_registry_id": front.id,
+                  "universe": 1, "start_channel": 25},
+                 {"id": "path", "name": "PathLight1", "transport": "beacon", "mapped": False}]
+
+        def listings():
+            return {d.name: d for d in dr.async_entries_for_config_entry(devices, self.entry.entry_id)}
+
+        def sync():
+            sync_lamp_devices(self.hass, self.entry.entry_id, lamps)
+
+        sync()
+        front_listing = listings()["Front1"]
+        self.assertEqual(front_listing.model, "Universe 1 · RGB 25–27")
+        self.assertEqual(front_listing.configuration_url, f"homeassistant://config/devices/device/{bulb.id}")
+        self.assertIsNone(listings()["PathLight1"].configuration_url)
+        self.assertEqual(listings()["PathLight1"].model, "Unmapped")
+        # MQTT discovery may register the physical light after its inventory row appears.
+        path = devices.async_get_or_create(config_entry_id=source.entry_id, identifiers={("mqtt", "path")})
+        entities.async_get_or_create("light", "mqtt", "tuya_beacon_path_light", config_entry=source, device_id=path.id)
+        lamps[0].update(name="Front", start_channel=28)
+        sync()
+        self.assertEqual(listings()["Front"].id, front_listing.id)
+        self.assertEqual(listings()["Front"].model, "Universe 1 · RGB 28–30")
+        self.assertEqual(listings()["PathLight1"].configuration_url, f"homeassistant://config/devices/device/{path.id}")
+        with patch.object(devices, "async_update_device") as update:
+            sync()
+            update.assert_not_called()
+        lamps.pop(0)
+        sync()
+        self.assertEqual(set(listings()), {"PathLight1"})
+        self.assertIsNotNone(devices.async_get(bulb.id))
+        self.assertEqual(entities.async_get(front.id).device_id, bulb.id)
+
+    async def test_manual_draft_resumes_and_discovery_does_not_create_a_light(self):
+        flow = self.flow()
+        self.assertIn("add_lights", (await flow.async_step_init())["menu_options"])
+        self.assertEqual((await flow.async_step_manual({"name": "Path Light"}))["step_id"], "continue_drafts")
+        resumed = self.flow()
+        await resumed.async_step_init()
+        self.assertIn("continue_drafts", (await resumed.async_step_add_lights())["menu_options"])
+        self.assertEqual((await resumed.async_step_continue_drafts())["step_id"], "continue_drafts")
+        self.assertEqual(self.requests, [])
+        self.assertEqual((await resumed.async_step_discover_node())["step_id"], "discover_node")
+        self.assertEqual(self.requests, [])
+        await resumed.async_step_discover_node({})
+        pairing = await resumed.async_step_check_node({"action": "check"})
+        self.assertEqual(pairing["step_id"], "beacon")
+        data = pairing["data_schema"]({"local_key": "a1b2c3d4e5f6g7h8", "beacon_key": "aa" * 16})
+        self.assertEqual(data["node_id"], "002A")
+        self.hass.data["xlights_beacon"] = SimpleNamespace(show_active=lambda: True)
+        blocked = await resumed.async_step_beacon(data)
+        self.assertEqual(blocked["errors"], {"base": "pause_xlights"})
+        self.assertEqual([name for name, _ in self.requests], ["node_discovery", "node_discovery"])
+        self.hass.data.pop("xlights_beacon")
+        identified = await resumed.async_step_identify({"action": "repeat"})
+        self.assertEqual(identified["step_id"], "identify")
+        self.assertEqual(self.snapshot["lamps"], [])
+        stored = next((Path(self.temp.name) / ".storage").glob("xlights_beacon.drafts.*"))
+        self.assertNotIn("a1b2c3d4e5f6g7h8", stored.read_text())
+        self.assertNotIn("node_id", json.loads(stored.read_text())["data"][resumed.queue[0]["id"]])
+        self.assertEqual((await resumed.async_step_identify({"action": "save"}))["step_id"], "channel_map")
+        self.assertEqual(self.requests[-1][1]["lamp"]["source_id"], 32766)
+        lamp = self.snapshot["lamps"][0]
+        self.assertEqual((lamp["name"], lamp["start_channel"]), ("Path Light", 1))
+
+    async def test_group_with_removed_member_can_be_repaired_but_cannot_start_a_pilot(self):
+        self.snapshot["lamps"] = [{"id": "a", "name": "A", "transport": "beacon"},
+                                  {"id": "b", "name": "B", "transport": "beacon"}]
+        self.snapshot["groups"] = [{"id": "legacy", "members": ["a", "missing"], "verified": []}]
+        flow = self.flow()
+        await flow.async_step_init()
+        self.assertNotIn("pilot_group", (await flow.async_step_groups())["menu_options"])
+        result = await flow.async_step_select_group({"id": "legacy"})
+        self.assertEqual(result["data_schema"]({})["members"], ["a"])
+
+    async def test_configure_uses_home_assistant_options_flow_manager(self):
+        integration = Path(__file__).resolve().parents[1] / "homeassistant" / "custom_components" / "xlights_beacon"
+        await self.hass.async_add_executor_job(shutil.copytree, integration,
+                                               Path(self.temp.name) / "custom_components" / "xlights_beacon")
+        loader.async_setup(self.hass)
+        self.hass.config.skip_pip = True
+        self.hass.config.components.add("mqtt")
+        manager = self.hass.config_entries.options
+        result = await manager.async_init(self.entry.entry_id)
+        self.assertIn("add_lights", result["menu_options"])
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "add_lights"})
+        self.assertIn("manual", result["menu_options"])
+        result = await manager.async_configure(result["flow_id"], {"next_step_id": "manual"})
+        result = await manager.async_configure(result["flow_id"], {"name": "Kitchen"})
+        self.assertIn("discover_node", result["menu_options"])
+        self.assertEqual(result["description_placeholders"]["name"], "Kitchen")
+
+    async def test_migration_requires_explicit_fixture_range_and_preserves_legacy_lamp_id(self):
+        self.snapshot["legacy_targets"] = [None]
+        self.hass.data["xlights_beacon_legacy"] = {
+            "lamps": {"pathlight1": {"name": "Path Light", "target": None}},
+            "routes": [{"entity_id": ["light.wifi_fixture", "light.front1"], "variables": {}}],
+        }
+        flow = self.flow()
+        initial = await flow.async_step_init()
+        self.assertEqual(initial["menu_options"], ["migration", "channel_map"])
+        result = await flow.async_step_migration()
+        self.assertEqual(result["step_id"], "migration_issues")
+        self.assertEqual(self.requests, [])
+        correction = result["data_schema"]({"fixture": "light.wifi_fixture", "universe": 1, "start_channel": 4})
+        result = await flow.async_step_migration_issues(correction)
+        self.assertEqual(result["step_id"], "migration")
+        self.assertFalse(self.snapshot["managed"])
+        self.assertEqual(self.requests[-1][1]["preview"], True)
+        self.assertEqual(self.requests[-1][1]["reservations"], [{
+            "id": "front1", "name": "light.front1", "universe": 1, "start_channel": 4, "width": 3,
+        }])
+        result = await flow.async_step_migration({"confirm": True})
+        self.assertEqual(result["step_id"], "channel_map")
+        self.assertTrue(self.snapshot["managed"])
+        self.assertEqual(self.snapshot["lamps"], [{"id": "pathlight1", "name": "Path Light",
+                                                    "transport": "beacon", "target": None, "mapped": False}])
+
+    async def test_disabled_receiver_does_not_block_allocating_a_managed_universe(self):
+        entry = ConfigEntry(domain="dmx", title="Disabled DMX", source="user", version=1, minor_version=1,
+                            unique_id=None, discovery_keys=MappingProxyType({}), options={}, subentries_data=None,
+                            disabled_by=ConfigEntryDisabler.USER, data={"dmx": {"sacn": {}}})
+        self.hass.config_entries._entries[entry.entry_id] = entry
+        self.assertTrue(self.config_flow._active_universe(self.hass, 5))
+
+    async def test_reuse_localtuya_project_is_opt_in_and_only_saved_after_authorization(self):
+        data = {"region": "ea", "client_id": "fixture-client", "client_secret": "fixture-secret", "user_id": "uid"}
+        for disabled in (True, False):
+            entry = ConfigEntry(domain="localtuya", title="LocalTuya project", source="user", version=1,
+                                minor_version=1, unique_id=None, discovery_keys=MappingProxyType({}), options={},
+                                subentries_data=None, data={**data, "no_cloud": disabled})
+            self.hass.config_entries._entries[entry.entry_id] = entry
+        flow = self.flow()
+        await flow.async_step_init()
+        menu = await flow.async_step_add_lights()
+        self.assertIn("cloud_reuse", menu["menu_options"])
+        self.assertNotIn("tuya_cloud", self.entry.data)
+        selection = await flow.async_step_cloud_reuse()
+        self.assertNotIn("fixture-secret", repr(selection))
+        self.assertEqual(selection["data_schema"]({})["project"], entry.entry_id)
+        with patch.object(self.config_flow.TuyaCloud, "devices", side_effect=self.config_flow.CloudError):
+            rejected = await flow.async_step_cloud_reuse({"project": entry.entry_id})
+        self.assertEqual(rejected["errors"], {"base": "cloud_failed"})
+        self.assertNotIn("tuya_cloud", self.entry.data)
+        expected = {"region": "us-east", "access_id": "fixture-client", "access_secret": "fixture-secret", "uid": "uid"}
+
+        async def authorized(cloud):
+            self.assertEqual(cloud.credentials, expected)
+            return [{"id": "newlight", "name": "New bulb"}]
+
+        with patch.object(self.config_flow.TuyaCloud, "devices", authorized):
+            linked = await flow.async_step_cloud_reuse({"project": entry.entry_id})
+        self.assertEqual(linked["step_id"], "cloud_lights")
+        self.assertEqual(dict(self.entry.data["tuya_cloud"]), expected)
+        self.assertEqual(linked["data_schema"]({})["devices"], [])
+
+    async def test_device_id_draft_resumes_by_detail_without_broadening_the_account_list(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        lookups = []
+
+        async def detail(_cloud, device_id):
+            lookups.append(device_id)
+            return {"id": device_id, "name": "PathLight3", "category": "dj", "product_id": "unknown",
+                    "node_id": 42, "local_key": "a1b2c3d4e5f6g7h8", "beacon_key": "aa" * 16}
+
+        with (patch.object(self.config_flow.TuyaCloud, "device", detail),
+              patch.object(self.config_flow.TuyaCloud, "devices", side_effect=AssertionError("unexpected listing"))):
+            flow = self.flow()
+            await flow.async_step_init()
+            self.assertIn("cloud_id", (await flow.async_step_add_lights())["menu_options"])
+            result = await flow.async_step_cloud_id({"device_id": "device_three"})
+            self.assertEqual(result["step_id"], "beacon")
+            self.assertIn("confirmed_p2", result["data_schema"]({}))
+            stored = next((Path(self.temp.name) / ".storage").glob("xlights_beacon.drafts.*"))
+            draft = next(iter(json.loads(stored.read_text())["data"].values()))
+            self.assertNotIn("local_key", draft)
+            self.assertNotIn("beacon_key", draft)
+            self.assertNotIn("node_id", draft)
+            resumed = self.flow()
+            await resumed.async_step_init()
+            form = await resumed.async_step_continue_drafts()
+            rejected = await resumed.async_step_beacon(form["data_schema"]({}))
+            self.assertEqual(rejected["errors"], {"confirmed_p2": "confirm_p2"})
+        self.assertEqual(lookups, ["device_three", "device_three"])
+        self.assertEqual(self.requests, [])
+
+    async def test_forbidden_device_id_allows_a_manual_draft_without_more_vendor_calls(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        with (patch.object(self.config_flow.TuyaCloud, "device", side_effect=self.config_flow.CloudError) as lookup,
+              patch.object(self.config_flow.TuyaCloud, "devices", side_effect=AssertionError("unexpected listing"))):
+            flow = self.flow()
+            await flow.async_step_init()
+            menu = await flow.async_step_cloud_id({"device_id": "device_three"})
+            self.assertIn("cloud_id_manual", menu["menu_options"])
+            self.assertFalse(flow.queue)
+            await flow.async_step_cloud_id_manual()
+            resumed = self.flow()
+            await resumed.async_step_init()
+            await resumed.async_step_continue_drafts()
+            result = await resumed.async_step_beacon()
+            data = {"node_id": "002A", "local_key": "a1b2c3d4e5f6g7h8", "beacon_key": "aa" * 16,
+                    "confirmed_p2": True}
+            result = await resumed.async_step_beacon(result["data_schema"](data))
+            self.assertEqual(result["step_id"], "identify")
+            self.assertEqual(lookup.await_count, 1)
+
+    async def test_device_id_lookup_refuses_a_non_lighting_category(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        with patch.object(self.config_flow.TuyaCloud, "device", return_value={
+            "id": "outlet", "name": "Outlet", "category": "cz", "product_id": "unknown",
+        }):
+            flow = self.flow()
+            await flow.async_step_init()
+            result = await flow.async_step_cloud_id({"device_id": "outlet"})
+            self.assertEqual(result["errors"], {"device_id": "tuya_not_light"})
+            self.assertFalse(flow.queue)
+
+    async def test_blank_initial_token_can_authorize_only_the_known_loopback_origin(self):
+        flow = self.config_flow.XlightsBeaconConfigFlow()
+        flow.hass, flow.handler, flow.flow_id = self.hass, "xlights_beacon", "connection-test"
+        flow.context = {"source": "user"}
+        mqtt = ConfigEntry(domain="mqtt", title="MQTT", source="user", version=1, minor_version=1,
+                           unique_id=None, discovery_keys=MappingProxyType({}), options={}, subentries_data=None, data={})
+        self.hass.config_entries._entries[mqtt.entry_id] = mqtt
+        origin = self.entry.data["bridge_url"]
+        fields = {"universe": 1, "controller_host": "test.local", "bridge_url": origin + "/"}
+
+        async def local_app_token(_hass, url):
+            if url == origin:
+                return "abcdefghijklmnopqrstuvwx"
+            self.fail(f"The flow tried to look up a bridge token for {url}")
+
+        with (patch.object(self.config_flow, "async_local_app_token", local_app_token),
+              patch.object(self.config_flow.loader, "async_get_integration", return_value=True)):
+            result = await flow._connection("user", fields)
+            self.assertEqual(result["type"], "create_entry")
+            self.assertEqual(result["title"], "xLights for Tuya Beacon and Wi-Fi Lights")
+            self.assertEqual(result["data"]["bridge_url"], origin)
+            for different in ("http://bridge.example:8099", "https://127.0.0.1:8099"):
+                result = await flow._connection("user", {**fields, "bridge_url": different})
+                self.assertEqual(result["errors"], {"bridge_token": "invalid_auth"})
+            result = await flow._connection("reconfigure", {**fields, "bridge_url": "http://127.0.0.1:80"}, self.entry)
+            self.assertEqual(result["errors"], {"bridge_token": "invalid_auth"})

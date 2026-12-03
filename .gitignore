@@ -3,6 +3,8 @@
 !*.example.json
 !homeassistant/lamp-schedule/dashboard_view.json
 !homeassistant/custom_components/xlights_beacon/manifest.json
+!homeassistant/custom_components/xlights_beacon/strings.json
+!homeassistant/custom_components/xlights_beacon/translations/*.json
 .env
 .env.*
 *.key

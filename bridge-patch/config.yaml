@@ -1,0 +1,30 @@
+name: Tuya Beacon P2 Multi-Lamp Bridge
+slug: tuya_beacon_p2_lamps
+version: "0.5.2"
+description: Local Bluetooth control and private lamp inventory
+url: https://github.com/CircuitSetup/tuya-beacon-p2-lamps-homeassistant
+arch: [amd64, aarch64]
+startup: services
+boot: auto
+init: false
+host_network: true
+host_dbus: true
+privileged: [NET_ADMIN, NET_RAW]
+apparmor: false
+options:
+  control_enabled: true
+  controller_index: 0
+  advertising_instance: 12
+  advertising_interval_ms: 100
+  transmit_seconds: 0.35
+  repeat_count: 2
+  listen_port: 8099
+schema:
+  api_token: password
+  control_enabled: bool
+  controller_index: int(0,65534)
+  advertising_instance: int(1,255)
+  advertising_interval_ms: int(20,10485)
+  transmit_seconds: float(0.2,10)
+  repeat_count: int(1,5)
+  listen_port: port

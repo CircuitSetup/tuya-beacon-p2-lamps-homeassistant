@@ -1,4 +1,12 @@
-bridge.py in this folder is a modified file from https://github.com/FinnGrndl/SunsetLampHATuyaBridge (version 0.3.2).
+The tuya_beacon_bridge package includes __init__.py, mgmt.py and protocol.py
+from FinnGrndl/SunsetLampHATuyaBridge, version 0.3.2. Its bridge.py is a
+modified version of the original. Source revision:
+https://github.com/FinnGrndl/SunsetLampHATuyaBridge/tree/c8fff89e57ea54d77cfaf5f3c7939848c65570b9/tuya_beacon_bridge/app/tuya_beacon_bridge
+
+Multi-lamp support by lasercat12 and subsequent contributors is also distributed
+under the MIT terms below.
+Copyright (c) 2026 the tuya-beacon-p2-lamps-homeassistant contributors
+https://github.com/lasercat12/tuya-beacon-p2-lamps-homeassistant
 
 MIT License
 

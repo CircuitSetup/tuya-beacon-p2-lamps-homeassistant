@@ -2,6 +2,7 @@
 import colorsys
 import json
 import logging
+import re
 import signal
 import threading
 import time
@@ -11,6 +12,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 LOG = logging.getLogger(__name__)
 REFRESH_SECONDS = 5.0
@@ -170,12 +172,37 @@ class LampService:
         except (ValueError, OSError) as error:
             LOG.warning("Could not restore transmitted lamp state: %s", error)
             saved = {}
+        self.saved = saved if isinstance(saved, dict) else {}
         self.transmitted = {}
-        if isinstance(saved, dict):
+        self.desired = {}
+        if lamps:
+            self.update_lamps(lamps)
+
+    def update_lamps(self, lamps):
+        with self.condition:
+            active = set(lamps)
+            removed = self.desired.keys() - active
+            obsolete = self.saved.keys() - active
+            for lamp in obsolete:
+                self.saved.pop(lamp)
+            for key in list(self.pending):
+                if key[0] in removed and key[1] != "pilot":
+                    del self.pending[key]
+            for lamp in removed:
+                self.desired.pop(lamp)
+                self.saved.pop(lamp, None)
+                self.frame_targets.pop(lamp, None)
+                self.last_frame.pop(lamp, None)
+                self.state_dirty |= self.transmitted.pop(lamp, None) is not None
             for lamp in lamps:
-                if isinstance(saved.get(lamp), dict):
-                    self.transmitted[lamp] = {**initial_state(), **saved[lamp]}
-        self.desired = {lamp: self.transmitted.get(lamp, initial_state()).copy() for lamp in lamps}
+                if lamp not in self.desired:
+                    if isinstance(self.saved.get(lamp), dict):
+                        self.transmitted[lamp] = {**initial_state(), **self.saved.pop(lamp)}
+                    self.desired[lamp] = self.transmitted.get(lamp, initial_state()).copy()
+            if removed or obsolete:
+                self.state_dirty = True
+                self.save_state()
+            self.condition.notify()
 
     def submit(self, lamp, kind, value):
         with self.condition:
@@ -220,10 +247,10 @@ class LampService:
 
     def submit_frame(self, pixels, stream="default"):
         """Replace the active frame atomically. A missing lamp releases its queued pixel."""
-        if not isinstance(pixels, dict) or not pixels.keys() <= self.desired.keys():
-            raise ValueError("Frame contains an unconfigured lamp or invalid pixel map")
-        commands = {lamp: rgb_command(rgb) for lamp, rgb in pixels.items()}
         with self.condition:
+            if not isinstance(pixels, dict) or not pixels.keys() <= self.desired.keys():
+                raise ValueError("Frame contains an unconfigured lamp or invalid pixel map")
+            commands = {lamp: rgb_command(rgb) for lamp, rgb in pixels.items()}
             now = self.clock()
             if stream != self.frame_stream or now >= self.frame_deadline:
                 self._release_pixels(list(self.frame_targets))
@@ -249,6 +276,9 @@ class LampService:
         with self.condition:
             self.groups = {name: profile for name, profile in profiles.items()
                            if set(profile["members"]) <= self.desired.keys()}
+            for key in list(self.pending):
+                if key[1] == "pilot" and key[0] not in self.groups:
+                    del self.pending[key]
 
     def pilot(self, name, rgb):
         cmd = rgb_command(rgb)
@@ -359,7 +389,9 @@ class LampService:
             self.send(lamp, dp_val(7, value))
         elif kind == "dnd":
             self.send(lamp, "2211%02x" % (value == "ON"))
-            self.publish(f"tuya_beacon/{lamp}/dnd/state", value, retain=True)
+            with self.condition:
+                if lamp in self.desired:
+                    self.publish(f"tuya_beacon/{lamp}/dnd/state", value, retain=True)
         else:
             self.apply(lamp, value, command.force, command.frame)
 
@@ -369,7 +401,7 @@ class LampService:
         recent = last is not None and self.clock() - last[1] < REFRESH_SECONDS
         if not force and last and (recent or frame_cue) and last[0] == signature:
             return
-        wake = force or not recent or self.transmitted[lamp]["state"] == "OFF"
+        wake = force or not recent or self.transmitted.get(lamp, {}).get("state") in (None, "OFF")
         try:
             for frame in encode(state, wake):
                 self.send(lamp, frame)
@@ -381,14 +413,15 @@ class LampService:
     def record_sent(self, states, frame_cue):
         sent_at = self.clock()
         with self.condition:
+            states = {lamp: state for lamp, state in states.items() if lamp in self.desired}
             for lamp, state in states.items():
                 self.last_frame[lamp] = encode(state, True), sent_at
                 self.state_dirty |= self.transmitted.get(lamp) != state
             self.transmitted.update(states)
-        if not frame_cue or self.clock() >= self.next_save:
-            self.save_state()
-        for lamp, state in states.items():
-            self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
+            if not frame_cue or self.clock() >= self.next_save:
+                self.save_state()
+            for lamp, state in states.items():
+                self.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
 
     def save_state(self):
         if not self.state_dirty:
@@ -397,7 +430,7 @@ class LampService:
         self.next_save = self.clock() + REFRESH_SECONDS
         temporary = self.path.with_suffix(".tmp")
         try:
-            temporary.write_text(json.dumps(self.transmitted), encoding="utf-8")
+            temporary.write_text(json.dumps({**self.saved, **self.transmitted}), encoding="utf-8")
             temporary.replace(self.path)
             self.state_dirty = False
         except OSError as error:
@@ -409,35 +442,170 @@ class LampService:
                 self.process_next()
             except Exception:
                 LOG.exception("Lamp command failed")
-        self.save_state()
+        with self.condition:
+            self.save_state()
 
 
-def discovery(cli, cfg):
-    for lamp, l in cfg["lamps"].items():
-        dev = {"identifiers": [f"tuya_beacon_{lamp}"], "name": l["name"], "manufacturer": "Tuya (Beacon Mesh P2)", "model": "RGBCCT 8002"}
-        cli.publish(f"homeassistant/light/tuya_beacon_{lamp}/config", json.dumps({
+def discovery(publish, lamps):
+    for lamp, profile in lamps.items():
+        dev = {"identifiers": [f"tuya_beacon_{lamp}"], "name": profile["name"], "manufacturer": "Tuya (Beacon Mesh P2)", "model": "RGBCCT 8002"}
+        publish(f"homeassistant/light/tuya_beacon_{lamp}/config", json.dumps({
             "name": None, "unique_id": f"tuya_beacon_{lamp}_light", "schema": "json", "device": dev,
             "command_topic": f"tuya_beacon/{lamp}/set", "state_topic": f"tuya_beacon/{lamp}/state", "optimistic": False,
             "brightness": True, "supported_color_modes": ["hs", "color_temp"], "min_mireds": MIN_M, "max_mireds": MAX_M,
-            "effect": True, "effect_list": list(EFFECTS)}), retain=True)
-        cli.publish(f"homeassistant/number/tuya_beacon_{lamp}_timer/config", json.dumps({
+            "effect": True, "effect_list": list(EFFECTS)}))
+        publish(f"homeassistant/number/tuya_beacon_{lamp}_timer/config", json.dumps({
             "name": "Off timer", "unique_id": f"tuya_beacon_{lamp}_timer", "device": dev, "icon": "mdi:timer-outline",
             "command_topic": f"tuya_beacon/{lamp}/timer/set", "min": 0, "max": 720, "step": 1, "unit_of_measurement": "min",
-            "mode": "box", "optimistic": True}), retain=True)
-        cli.publish(f"homeassistant/number/tuya_beacon_{lamp}_speed/config", json.dumps({
+            "mode": "box", "optimistic": True}))
+        publish(f"homeassistant/number/tuya_beacon_{lamp}_speed/config", json.dumps({
             "name": "Animation speed", "unique_id": f"tuya_beacon_{lamp}_speed", "device": dev, "icon": "mdi:speedometer",
             "command_topic": f"tuya_beacon/{lamp}/speed/set", "min": 1, "max": 100, "step": 1, "unit_of_measurement": "%",
-            "mode": "slider", "optimistic": True}), retain=True)
-        cli.publish(f"homeassistant/switch/tuya_beacon_{lamp}_dnd/config", json.dumps({  # DP34 = Tuya "Do Not Disturb"
+            "mode": "slider", "optimistic": True}))
+        publish(f"homeassistant/switch/tuya_beacon_{lamp}_dnd/config", json.dumps({  # DP34 = Tuya "Do Not Disturb"
             "name": "Stay off after power loss", "unique_id": f"tuya_beacon_{lamp}_dnd", "device": dev, "icon": "mdi:power-sleep",
-            "command_topic": f"tuya_beacon/{lamp}/dnd/set", "state_topic": f"tuya_beacon/{lamp}/dnd/state", "optimistic": False}), retain=True)
+            "command_topic": f"tuya_beacon/{lamp}/dnd/set", "state_topic": f"tuya_beacon/{lamp}/dnd/state", "optimistic": False}))
+
+
+def lamp_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9_]+", value) is not None
+
+
+class InventoryDiscovery:
+    """Reconcile the bridge inventory and remember which retained topics we own."""
+
+    def __init__(self, service, legacy_lamps, path):
+        self.service = service
+        self.path = path
+        self.legacy_lamps = {lamp: {"name": row["name"], "target": row.get("target")}
+                             for lamp, row in legacy_lamps.items() if lamp_id(lamp)}
+        try:
+            known = json.loads(path.read_bytes())
+        except FileNotFoundError:
+            known = {}
+        except (ValueError, OSError):
+            LOG.warning("Could not restore Beacon MQTT discovery state")
+            known = {}
+        self.was_managed = isinstance(known, dict) and known.get("managed") is True
+        prior = known.get("published") if isinstance(known, dict) else None
+        self.published = {lamp for lamp in (prior if isinstance(prior, list) else self.legacy_lamps) if lamp_id(lamp)}
+        self.managed = None
+        self.revision = None
+        self.lamps = {}
+        self.announcement = None
+
+    def update(self, snapshot):
+        managed = False if snapshot is None else snapshot.get("managed")
+        revision = None if snapshot is None else snapshot.get("revision")
+        if type(managed) is not bool or (snapshot is not None and type(revision) is not int):
+            raise ValueError("Invalid Beacon inventory revision")
+        if snapshot is None and self.was_managed:
+            raise ValueError("Managed Beacon inventory is unavailable")
+        lamps, groups = self.legacy_lamps, None
+        if managed:
+            lamps, groups, seen = {}, {}, set()
+            if not isinstance(snapshot.get("lamps"), list) or not isinstance(snapshot.get("groups"), list):
+                raise ValueError("Invalid Beacon inventory")
+            for row in snapshot["lamps"]:
+                if (not isinstance(row, dict) or not lamp_id(row.get("id")) or row["id"] in seen
+                        or row.get("transport") not in ("beacon", "ha") or not isinstance(row.get("name"), str)
+                        or (row.get("target") is not None and not isinstance(row["target"], str))):
+                    raise ValueError("Invalid Beacon inventory lamp")
+                seen.add(row["id"])
+                if row["transport"] == "beacon":
+                    lamps[row["id"]] = {"name": row["name"], "target": row.get("target")}
+            for group in snapshot["groups"]:
+                if (not isinstance(group, dict) or not lamp_id(group.get("id"))
+                        or not isinstance(group.get("members"), list) or not all(map(lamp_id, group["members"]))
+                        or not isinstance(group.get("verified"), list)):
+                    raise ValueError("Invalid Beacon inventory group")
+                groups[group["id"]] = {"members": group["members"], "verified": group["verified"]}
+        with self.service.condition:
+            if (self.managed, self.revision) != (managed, revision):
+                self.service.submit_frame({})
+            self.managed, self.revision, self.lamps = managed, revision, lamps
+            self.service.update_lamps(lamps)
+            if groups is not None:
+                self.service.update_groups(groups)
+        self.was_managed |= managed
+
+    def submit_frame(self, session, frame):
+        with self.service.condition:
+            if (self.managed is None or frame.get("session") != session or not isinstance(frame.get("stream"), str)
+                    or (self.managed and (type(frame.get("revision")) is not int or frame["revision"] != self.revision))):
+                return
+            self.service.submit_frame(frame["pixels"], frame["stream"])
+
+    def _save(self, published):
+        temporary = self.path.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"published": sorted(published), "managed": self.was_managed}), encoding="utf-8")
+        temporary.replace(self.path)
+        self.published = published
+
+    def announce(self, cli, session):
+        stamp = (session, self.managed, self.revision, self.lamps)
+        if self.managed is None or not session or stamp == self.announcement:
+            return
+        ids = set(self.lamps)
+        self._save(self.published | ids)
+        queued = []
+
+        def retain(topic, payload):
+            delivery = cli.publish(topic, payload, qos=1, retain=True)
+            if delivery is not None:
+                queued.append(delivery)
+
+        for lamp in sorted(self.published - ids):
+            for domain, suffix in (("light", ""), ("number", "_timer"), ("number", "_speed"), ("switch", "_dnd")):
+                retain(f"homeassistant/{domain}/tuya_beacon_{lamp}{suffix}/config", "")
+            for suffix in ("state", "dnd/state"):
+                retain(f"tuya_beacon/{lamp}/{suffix}", "")
+        discovery(retain, self.lamps)
+        with self.service.condition:
+            for lamp, state in self.service.transmitted.items():
+                retain(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)))
+        status = {"session": session, "lamps": list(self.lamps), "managed": self.managed, "revision": self.revision}
+        if not self.managed:
+            status["legacy_lamps"] = self.legacy_lamps
+        retain(STATUS_TOPIC, json.dumps(status))
+        for delivery in queued:
+            delivery.wait_for_publish(timeout=3)
+            if not delivery.is_published():
+                raise OSError("Beacon MQTT discovery was not acknowledged")
+        self._save(ids)
+        self.announcement = stamp
+
+
+def wait_for_config(read, stopping):
+    delay = 1
+    while not stopping.is_set():
+        try:
+            return read()
+        except (URLError, ConnectionError, TimeoutError) as error:
+            if isinstance(error, HTTPError) and error.code in (401, 403):
+                raise ValueError("Supervisor MQTT discovery authorization failed") from None
+            LOG.warning("MQTT broker discovery unavailable. Retrying in %s seconds", delay)
+        if stopping.wait(delay):
+            break
+        delay = min(30, delay * 2)
+    return None
 
 
 def main():
     import paho.mqtt.client as mqtt
+    from settings import read_config
 
     data = Path("/data")
-    cfg = json.loads((data / "mqtt.json").read_bytes())
+    stop_refresh = threading.Event()
+
+    def request_stop(_signum, _frame):
+        stop_refresh.set()
+
+    signal.signal(signal.SIGTERM, request_stop)
+    signal.signal(signal.SIGINT, request_stop)
+    cfg = wait_for_config(lambda: read_config(data), stop_refresh)
+    if cfg is None or stop_refresh.is_set():
+        return
     token = json.loads((data / "options.json").read_bytes())["api_token"]
     cli = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="tuya-beacon-mqtt")
 
@@ -446,13 +614,13 @@ def main():
         request = urllib.request.Request(url, json.dumps(body).encode() if body else None, headers)
         with urllib.request.urlopen(request, timeout=30 if body else 3) as response:
             result = json.load(response)
-        if result.get("ok") is not True:
+        if not isinstance(result, dict) or (body is not None and result.get("ok") is not True):
             raise RuntimeError("Bridge did not confirm the request")
         return result
 
     def send(lamp, frame):
         body = {"raw_dps": frame}
-        target = cfg["lamps"][lamp].get("target")
+        target = inventory.lamps[lamp].get("target")
         if target:
             body["target"] = target
         request_bridge(cfg["bridge_url"], body)
@@ -461,22 +629,39 @@ def main():
         request_bridge(cfg["bridge_url"], {"group": group, "members": members,
                                             "raw_dps": frame, "pilot": pilot})
 
-    service = LampService(cfg["lamps"], send, cli.publish, data / "mqtt-transmitted.json", send_group=send_group)
-    stop_refresh = threading.Event()
-
-    def refresh_groups():
-        url = cfg["bridge_url"].rsplit("/", 1)[0] + "/status"
-        while not stop_refresh.is_set():
-            try:
-                status = request_bridge(url)
-                service.update_groups(status.get("groups", {}) if status.get("ready") else {})
-                interval = 60
-            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
-                service.update_groups({})
-                interval = 5
-            stop_refresh.wait(interval)
+    service = LampService([], send, cli.publish, data / "mqtt-transmitted.json", send_group=send_group)
+    inventory = InventoryDiscovery(service, cfg.get("lamps", {}), data / "mqtt-discovery.json")
     session = None
     cli.will_set(STATUS_TOPIC, "offline", qos=1, retain=True)
+
+    def refresh_inventory():
+        base = cfg["bridge_url"].rsplit("/", 1)[0]
+        next_groups = 0
+        while not stop_refresh.is_set():
+            try:
+                try:
+                    snapshot = request_bridge(base + "/inventory")
+                except HTTPError as error:
+                    if error.code != 404:
+                        raise
+                    snapshot = None
+                inventory.update(snapshot)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                LOG.debug("Beacon inventory is temporarily unavailable")
+            try:
+                if session and not stop_refresh.is_set():
+                    inventory.announce(cli, session)
+            except (OSError, RuntimeError):
+                LOG.debug("Beacon MQTT discovery will retry")
+            if inventory.managed is False and time.monotonic() >= next_groups:
+                try:
+                    status = request_bridge(base + "/status")
+                    service.update_groups(status.get("groups", {}) if status.get("ready") else {})
+                    next_groups = time.monotonic() + 60
+                except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+                    service.update_groups({})
+                    next_groups = time.monotonic() + 5
+            stop_refresh.wait(1)
 
     def on_message(client, userdata, msg):
         try:
@@ -486,9 +671,7 @@ def main():
                 return
             if msg.topic == FRAME_TOPIC:
                 if not msg.retain and session:
-                    frame = json.loads(msg.payload)
-                    if frame.get("session") == session and isinstance(frame.get("stream"), str):
-                        service.submit_frame(frame["pixels"], frame["stream"])
+                    inventory.submit_frame(session, json.loads(msg.payload))
                 return
             parts = msg.topic.split("/")
             kind = "set" if len(parts) == 3 else parts[2]
@@ -504,15 +687,9 @@ def main():
             return
         for suffix in ("set", "timer/set", "speed/set", "dnd/set"):
             client.subscribe("tuya_beacon/+/" + suffix)
-        session = uuid.uuid4().hex
         client.subscribe(FRAME_TOPIC)
         client.subscribe("tuya_beacon/xlights/group_test/+")
-        client.publish(STATUS_TOPIC, json.dumps({"session": session, "lamps": list(cfg["lamps"])}),
-                       qos=1, retain=True)
-        discovery(client, cfg)
-        with service.condition:
-            for lamp, state in service.transmitted.items():
-                client.publish(f"tuya_beacon/{lamp}/state", json.dumps(public_state(state)), retain=True)
+        session = uuid.uuid4().hex
         print("mqtt connected", reason_code, flush=True)
 
     def on_disconnect(client, userdata, flags, reason_code, properties):
@@ -524,23 +701,31 @@ def main():
     cli.on_connect = on_connect
     cli.on_message = on_message
     cli.on_disconnect = on_disconnect
-    worker = threading.Thread(target=service.worker, daemon=True)
-    worker.start()
-    threading.Thread(target=refresh_groups, daemon=True).start()
+    cli.reconnect_delay_set(min_delay=1, max_delay=30)
+    cli.connect_async(cfg["host"], cfg["port"], keepalive=60)
 
     def shutdown(signum, frame):
-        stop_refresh.set()
+        request_stop(signum, frame)
         with service.condition:
             service.stopping = True
             service.condition.notify()
-        cli.publish(STATUS_TOPIC, "offline", qos=1, retain=True)
+        if cli.is_connected():
+            cli.publish(STATUS_TOPIC, "offline", qos=1, retain=True)
         cli.disconnect()
 
     signal.signal(signal.SIGTERM, shutdown)
     signal.signal(signal.SIGINT, shutdown)
-    cli.connect(cfg["host"], cfg["port"], 60)
-    cli.loop_forever()
-    worker.join(timeout=30)
+    if stop_refresh.is_set():
+        return
+    worker = threading.Thread(target=service.worker, daemon=True)
+    worker.start()
+    threading.Thread(target=refresh_inventory, daemon=True).start()
+    try:
+        cli.loop_forever(retry_first_connection=True)
+    finally:
+        if not stop_refresh.is_set():
+            shutdown(None, None)
+        worker.join(timeout=30)
 
 
 if __name__ == "__main__":
