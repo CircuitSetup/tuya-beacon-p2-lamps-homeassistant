@@ -1,5 +1,10 @@
 # Tuya Beacon P2 lamps in Home Assistant - local control
 
+[![Add the CircuitSetup repository to the Home Assistant app store](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FCircuitSetup%2FxLights-for-Tuya-Beacon-and-Wi-Fi-Lights)
+
+Install the Multi-Lamp Bridge and Beacon MQTT apps from the app store, then follow the
+[guided setup](#guided-setup-for-home-assistant-os) for the xLights integration.
+
 Local Bluetooth control of cheap Tuya "Beacon" RGB+CCT bulbs (sold as *RGBCCT 8002*, product id
 `fr2ztrki`) from Home Assistant, without the Tuya cloud and without a Tuya gateway.
 
