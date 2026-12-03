@@ -1,0 +1,130 @@
+"""Read devices from an explicitly linked Tuya developer project."""
+
+import hashlib
+import hmac
+import re
+import time
+from urllib.parse import urlencode
+from uuid import uuid4
+
+from aiohttp import ClientError, ClientTimeout
+from yarl import URL
+
+
+REGIONS = {
+    "us": ("Western America", "https://openapi.tuyaus.com"),
+    "us-east": ("Eastern America", "https://openapi-ueaz.tuyaus.com"),
+    "eu": ("Central Europe", "https://openapi.tuyaeu.com"),
+    "eu-west": ("Western Europe", "https://openapi-weaz.tuyaeu.com"),
+    "cn": ("China", "https://openapi.tuyacn.com"),
+    "in": ("India", "https://openapi.tuyain.com"),
+    "sg": ("Singapore", "https://openapi-sg.iotbing.com"),
+}
+KNOWN_P2_PRODUCTS = {"fr2ztrki"}
+
+
+class CloudError(Exception):
+    """The authorized project request was unsuccessful."""
+
+
+def request_headers(client_id, secret, path, timestamp, nonce, token=""):
+    body_hash = hashlib.sha256(b"").hexdigest()
+    message = f"{client_id}{token}{timestamp}{nonce}GET\n{body_hash}\n\n{path}"
+    headers = {"client_id": client_id, "t": timestamp, "nonce": nonce,
+               "sign_method": "HMAC-SHA256",
+               "sign": hmac.new(secret.encode(), message.encode(), hashlib.sha256).hexdigest().upper()}
+    if token:
+        headers["access_token"] = token
+    return headers
+
+
+class TuyaCloud:
+    def __init__(self, session, credentials):
+        self.session = session
+        self.credentials = credentials
+        self.endpoint = REGIONS[credentials["region"]][1]
+        self.token = None
+
+    async def _get(self, path, *, token="", **query):
+        if query:
+            path = f"{path}?{urlencode(sorted(query.items()))}"
+        headers = request_headers(self.credentials["access_id"], self.credentials["access_secret"],
+                                  path, str(time.time_ns() // 1_000_000), uuid4().hex, token)
+        try:
+            async with self.session.get(URL(self.endpoint + path, encoded=True), headers=headers,
+                                        allow_redirects=False, timeout=ClientTimeout(total=10)) as response:
+                if response.status != 200:
+                    raise CloudError
+                body = await response.json()
+        except (ClientError, TimeoutError, ValueError):
+            raise CloudError from None
+        if not isinstance(body, dict) or body.get("success") is not True or "result" not in body:
+            raise CloudError
+        return body["result"]
+
+    async def _access_token(self):
+        if self.token is not None:
+            return self.token
+        auth = await self._get("/v1.0/token", grant_type=1)
+        if (not isinstance(auth, dict) or not isinstance(auth.get("access_token"), str)
+                or not auth["access_token"]):
+            raise CloudError
+        self.token = auth["access_token"]
+        return self.token
+
+    async def device(self, device_id):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,57}", device_id):
+            raise CloudError
+        result = await self._get(f"/v2.0/cloud/thing/{device_id}", token=await self._access_token())
+        if not isinstance(result, dict) or result.get("id") != device_id:
+            raise CloudError
+        return {key: result[key] for key in ("local_key", "node_id", "product_id", "beacon_key", "beaconKey")
+                if key in result}
+
+    async def devices(self):
+        token = await self._access_token()
+        devices = {}
+        query = {"source_id": self.credentials["uid"], "source_type": "tuyaUser", "page_size": 100}
+        seen_cursors = set()
+        while True:
+            result = await self._get("/v1.2/iot-03/devices", token=token, **query)
+            if not isinstance(result, dict) or not isinstance(result.get("list"), list):
+                raise CloudError
+            for device in result["list"]:
+                if not isinstance(device, dict):
+                    continue
+                device_id = device.get("id")
+                if (isinstance(device_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,57}", device_id)
+                        and device.get("category") in {"dj", "dd", "dc", "fwd", "xdd", "td", "tgq", "fsd"}):
+                    devices[device_id] = {field: device[field] for field in (
+                        "id", "name", "product_name", "product_id", "model", "local_key", "node_id",
+                        "beacon_key", "beaconKey") if field in device}
+            if not result.get("has_more"):
+                return list(devices.values())
+            cursor = result.get("last_row_key")
+            if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+                raise CloudError
+            seen_cursors.add(cursor)
+            query["last_row_key"] = cursor
+
+    async def group(self, group_id):
+        if not re.fullmatch(r"[0-9]{1,20}", group_id):
+            raise CloudError
+        token = await self._access_token()
+        path = f"/v2.0/cloud/thing/group/{group_id}"
+        detail = await self._get(path, token=token)
+        result = await self._get(f"{path}/devices", token=token, page_no=1, page_size=100)
+        if (not isinstance(detail, dict) or str(detail.get("id")) != group_id
+                or detail.get("group_type") not in {1, 3}
+                or not isinstance(result, dict) or not isinstance(result.get("data_list"), list)
+                or result.get("count") != len(result["data_list"])):
+            raise CloudError
+        members = []
+        for row in result["data_list"]:
+            if not isinstance(row, dict) or not isinstance(row.get("dev_id"), str) or row.get("status") is not True:
+                raise CloudError
+            members.append(row["dev_id"])
+        if len(members) < 2 or len(set(members)) != len(members):
+            raise CloudError
+        return {"name": detail.get("name") or group_id, "members": members, "local_key": detail.get("local_key"),
+                "beacon_key": detail.get("group_key")}
