@@ -15,7 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 
@@ -35,22 +35,27 @@ class ReceiverUdpTests(unittest.IsolatedAsyncioTestCase):
         from custom_components.dmx.server.sacn_packet import SACN_PORT, SacnOptions, SacnPacket
         from custom_components.xlights_beacon import FrameRouter, LEGACY_DATA
         from custom_components.xlights_beacon.receiver import RuntimeReceiver
+        from homeassistant.config_entries import ConfigEntries, ConfigEntry
         from homeassistant.core import HomeAssistant
         from homeassistant.helpers import device_registry as dr, entity_registry as er
 
         with tempfile.TemporaryDirectory() as config_dir:
             hass = HomeAssistant(config_dir)
-            hass.config_entries = SimpleNamespace(async_wait_initialized=AsyncMock(), async_entries=lambda _: [])
+            hass.config_entries = ConfigEntries(hass, {})
+            await hass.config_entries.async_initialize()
             dr.async_setup(hass)
             await dr.async_load(hass, load_empty=True)
             await er.async_load(hass, load_empty=True)
             hass.data[LEGACY_DATA] = {"routes": [], "lamps": {}, "universe": 1}
             router = FrameRouter(hass, None)
-            entry = SimpleNamespace(data={"universe": 1})
+            entry = ConfigEntry(domain="xlights_beacon", title="UDP test", source="user", version=1, minor_version=1,
+                                unique_id=None, discovery_keys=MappingProxyType({}), options={}, subentries_data=None,
+                                data={"universe": 1})
+            hass.config_entries._entries[entry.entry_id] = entry
             router.entry = entry
             router.receiver = RuntimeReceiver(hass, entry)
             router.client = SimpleNamespace(inventory=AsyncMock(return_value={"managed": True, "revision": 1, "lamps": [
-                {"id": "pixel", "transport": "beacon", "universe": 1, "start_channel": 510},
+                {"id": "pixel", "name": "Pixel", "transport": "beacon", "universe": 1, "start_channel": 510},
             ]}))
             offered = asyncio.Queue()
 
