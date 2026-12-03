@@ -1,0 +1,10 @@
+{
+  "pathlights": {
+    "address": "FF01",
+    "source_id": "7FFB",
+    "members": ["pathlight1", "pathlight2"],
+    "local_key": "REPLACE_16_BYTES",
+    "beacon_key": "REPLACE_WITH_32_HEX_CHARACTERS",
+    "verified": []
+  }
+}
