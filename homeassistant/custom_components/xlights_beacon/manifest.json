@@ -1,11 +1,11 @@
 {
   "domain": "xlights_beacon",
-  "name": "xLights Beacon",
+  "name": "xLights for Tuya Beacon and Wi-Fi Lights",
   "after_dependencies": ["dmx"],
   "codeowners": [],
   "config_flow": true,
   "dependencies": ["mqtt"],
   "documentation": "https://github.com/CircuitSetup/tuya-beacon-p2-lamps-homeassistant#xlights",
   "iot_class": "local_push",
-  "version": "1.1.3"
+  "version": "1.1.4"
 }

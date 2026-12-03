@@ -42,7 +42,13 @@ if [ "$mode" = local ]; then
             folder=${pair%% *}; dest=${pair#* }
             mkdir -p "$dest"
             cp "$src/$folder"/*.py "$src/$folder/Dockerfile" "$dest/"
-            if [ "$folder" = bridge-patch ]; then cp "$src/$folder/LICENSE-upstream" "$dest/"; fi
+            if [ "$folder" = bridge-patch ]; then
+                mkdir -p "$dest/tuya_beacon_bridge"
+                cp "$src/$folder/tuya_beacon_bridge/"*.py "$dest/tuya_beacon_bridge/"
+                cp "$src/$folder/LICENSE-upstream" "$dest/"
+            else
+                cp "$src/$folder/LICENSE" "$dest/"
+            fi
             cp "$src/$folder/config.yaml" "$dest/config.yaml"
             touch "$dest/.beacon-guided-package"
         done

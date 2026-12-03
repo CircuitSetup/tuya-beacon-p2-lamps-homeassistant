@@ -32,6 +32,7 @@ from .frames import (
 from .receiver import RuntimeReceiver
 
 DOMAIN = "xlights_beacon"
+NAME = "xLights for Tuya Beacon and Wi-Fi Lights"
 LEGACY_DATA = "xlights_beacon_legacy"
 ROUTER = "xlights_beacon.router"
 FRAME = "tuya_beacon/xlights/frame"
@@ -56,6 +57,16 @@ async def async_setup(hass, config):
     hass.data[LEGACY_DATA] = {"routes": [], "universe": 1, **(legacy or {}), "lamps": {}}
     router = hass.data[DOMAIN] = FrameRouter(hass, legacy)
     async_at_started(hass, router.start)
+    return True
+
+
+async def async_migrate_entry(hass, entry):
+    """Rename the original default entry while preserving user-selected titles."""
+    if entry.version != 1:
+        return False
+    if entry.minor_version < 2:
+        title = NAME if entry.title == "xLights Beacon" else entry.title
+        hass.config_entries.async_update_entry(entry, title=title, minor_version=2)
     return True
 
 
@@ -270,7 +281,7 @@ class FrameRouter:
         if owned != self.owned:
             self.owned = owned
             self.hass.states.async_set(ROUTER, "on" if owned else "off", {
-                "friendly_name": "xLights Beacon frame routing", "entities": owned,
+                "friendly_name": f"{NAME} frame routing", "entities": owned,
             })
         self.wifi.offer(wifi)
         if not self.session:

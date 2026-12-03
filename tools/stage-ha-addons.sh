@@ -26,7 +26,7 @@ trap 'rm -f "$stage/bridge.yaml" "$stage/mqtt.yaml" "$stage/Dockerfile"; rmdir "
 if [ "$mqtt_only" = false ]; then
     check_addon "$bridge" "$bridge/app/tuya_beacon_bridge/bridge.py"
     awk '
-    /^version:/ {print "version: \"0.5.1\""; versions++; next}
+    /^version:/ {print "version: \"0.5.2\""; versions++; next}
     /^  repeat_count:/ {next}
     {print}
     /^  transmit_seconds:/ {
@@ -36,8 +36,11 @@ if [ "$mqtt_only" = false ]; then
     END {if (versions != 1 || schemas != 1 || defaults != 1) exit 1}
 ' "$bridge/config.yaml" > "$stage/bridge.yaml"
 fi
-awk '/^version:/ {print "version: \"1.4.0\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
+awk '/^version:/ {print "version: \"1.4.1\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
 cp "$mqtt/Dockerfile" "$stage/Dockerfile"
+if ! grep -Fxq 'COPY LICENSE /app/LICENSE' "$stage/Dockerfile"; then
+    printf '\nCOPY LICENSE /app/LICENSE\n' >> "$stage/Dockerfile"
+fi
 if ! grep -Eq '^COPY .*settings\.py|^COPY \. ' "$stage/Dockerfile"; then
     cat >> "$stage/Dockerfile" <<'EOF'
 
@@ -51,14 +54,17 @@ install_file() {
     mv -f "$2.new" "$2"
 }
 if [ "$mqtt_only" = false ]; then
-    for file in bridge inventory node_discovery; do
-        install_file "$src/bridge-patch/$file.py" "$bridge/app/tuya_beacon_bridge/$file.py"
+    package=$src/bridge-patch/tuya_beacon_bridge
+    for file in __init__ bridge inventory mgmt node_discovery protocol; do
+        install_file "$package/$file.py" "$bridge/app/tuya_beacon_bridge/$file.py"
     done
-    install_file "$src/bridge-patch/management.py" "$bridge/app/tuya_beacon_bridge/http_api.py"
+    install_file "$package/management.py" "$bridge/app/tuya_beacon_bridge/http_api.py"
+    install_file "$src/bridge-patch/LICENSE-upstream" "$bridge/app/LICENSE-upstream"
     install_file "$stage/bridge.yaml" "$bridge/config.yaml"
 fi
 install_file "$src/mqtt/beacon_mqtt.py" "$mqtt/beacon_mqtt.py"
 install_file "$src/mqtt/settings.py" "$mqtt/settings.py"
+install_file "$src/mqtt/LICENSE" "$mqtt/LICENSE"
 install_file "$stage/Dockerfile" "$mqtt/Dockerfile"
 install_file "$stage/mqtt.yaml" "$mqtt/config.yaml"
 echo "Staged the guided setup update. Reload the app store, then update Bridge before MQTT."

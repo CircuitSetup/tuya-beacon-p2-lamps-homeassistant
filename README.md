@@ -3,12 +3,16 @@
 Local Bluetooth control of cheap Tuya "Beacon" RGB+CCT bulbs (sold as *RGBCCT 8002*, product id
 `fr2ztrki`) from Home Assistant, without the Tuya cloud and without a Tuya gateway.
 
-It builds on [FinnGrndl/SunsetLampHATuyaBridge](https://github.com/FinnGrndl/SunsetLampHATuyaBridge),
-which implements the P2 beacon protocol, and adds what was needed to run several bulbs reliably:
+**Credits.** FinnGrndl wrote the original P2 Bluetooth bridge, protocol implementation and Linux
+advertising driver. [FinnGrndl’s SunsetLampHATuyaBridge](https://github.com/FinnGrndl/SunsetLampHATuyaBridge)
+
+lasercat12 adapted the bridge for multiple bulbs and added MQTT discovery, lamp schedules and
+protocol notes. CircuitSetup’s fork adds guided enrollment, xLights routing and group cues.
+[lasercat12’s multi-lamp project](https://github.com/lasercat12/tuya-beacon-p2-lamps-homeassistant)
 
 | Folder | What it is |
 |---|---|
-| `bridge-patch/` | patched `bridge.py` for the upstream bridge 0.3.2: raw datapoints, several lamps, per-lamp source ID and sequence counter, repeat-send |
+| `bridge-patch/` | standalone multi-lamp bridge: raw datapoints, several lamps, per-lamp source ID and sequence counter, repeat-send |
 | `mqtt/` | small MQTT service: Home Assistant discovery for each lamp (colour, colour temperature, brightness, 16 effects, effect speed, off timer, stay-off-after-power-loss) |
 | `homeassistant/lamp-schedule/` | alarm-clock style schedule: three schedules per lamp, weekdays, dates, date ranges, multi-day spans, fade-in, skip-next |
 | `tools/` | decoders for `btmon` captures - what the vendor app sent and what the bridge really transmitted |
@@ -26,27 +30,51 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 
 ### Guided setup for Home Assistant OS
 
-The setup wizard works with Bridge **0.5.1**, Beacon MQTT **1.4.0**, and the
-**xLights Beacon** integration **1.1.3**. The two apps share one inventory.
+The setup wizard works with Bridge **0.5.2**, Beacon MQTT **1.4.1**, and the
+**xLights for Tuya Beacon and Wi-Fi Lights** integration **1.1.4**. The two apps share one inventory.
 Adding a light takes effect while the apps and Home Assistant are running.
-Under **Settings → Devices & services → xLights Beacon**, each enrolled
+Under **Settings → Devices & services → xLights for Tuya Beacon and Wi-Fi Lights**, each enrolled
 bulb shows its universe and RGB channels. Open a bulb and choose **Visit**
 to reach its original light controls once Home Assistant has discovered them.
 
-1. From a checkout of this release in HA Terminal, run `sh tools/install-ha.sh`.
-   This stages both local apps and the HA integration, and installs the pinned
-   Breina DMX receiver if it is missing. Run `ha store reload`. In **Settings →
+**Before you start**
+
+- Use Home Assistant OS on an x86-64 or 64-bit ARM host and install the Terminal & SSH app
+  to run the installer. [HA OS installation](https://www.home-assistant.io/installation/) ·
+  [Terminal & SSH](https://my.home-assistant.io/redirect/supervisor_addon/?addon=core_ssh)
+- For Bluetooth bulbs, use a Tuya **P2 Beacon** bulb and a Bluetooth adapter attached to the HA host
+  that supports LE advertising. For a VM, pass the adapter through to the guest. The bridge sends
+  through the host adapter. [Home Assistant Bluetooth hardware guide](https://www.home-assistant.io/integrations/bluetooth/)
+- Pair the bulb in Tuya Smart or Smart Life for guided enrollment. If you already know the bulb's
+  local key, node address and mesh's Beacon key, you can enter them manually.
+  [Tuya app setup](https://www.tuya.com/industry-details/guide-to-setup-smart-life-app-devices-and-automation) ·
+  [FinnGrndl’s local key guide](https://github.com/FinnGrndl/SunsetLampHATuyaBridge/blob/c8fff89e57ea54d77cfaf5f3c7939848c65570b9/docs/LOCAL_KEY.md)
+- Start an MQTT broker and connect Home Assistant’s MQTT integration to it. The official Mosquitto app
+  works for a new installation. [Mosquitto broker](https://my.home-assistant.io/redirect/supervisor_addon/?addon=core_mosquitto) ·
+  [MQTT integration setup](https://www.home-assistant.io/integrations/mqtt/)
+- For sequenced playback, install xLights on a computer that can reach HA’s LAN address over
+  UDP port 5568. [Download xLights](https://xlights.org/releases/)
+
+**Install and enroll**
+
+1. Open Terminal & SSH on HA. From the root of the CircuitSetup checkout for the version
+   you are installing, run `sh tools/install-ha.sh`. The script stages both local apps and
+   the HA integration. It also installs Breina’s pinned DMX receiver if it is missing.
+   [Fork source](https://github.com/CircuitSetup/tuya-beacon-p2-lamps-homeassistant) ·
+   [Breina’s Art-Net & sACN receiver](https://github.com/Breina/ha-artnet-led)
+
+   Run `ha store reload`. In **Settings →
    Apps**, install or update **Tuya Beacon P2 Multi-Lamp Bridge** first and
    **Tuya Beacon P2 MQTT** second. If you installed both apps through this
    fork's app repository, use `sh tools/install-ha.sh --integration-only`.
    On an existing local installation, update the existing app tiles to keep their data.
 2. On a new installation, choose a private bridge API token of at least 24
    characters and enter the same token in both apps. The bridge binds to the HA
-   host's loopback interface. Start both apps and set up HA's MQTT integration.
+   host's loopback interface. Start both apps.
    The MQTT app uses the broker service advertised by Supervisor, or accepts a
    broker host and login in its configuration. Existing installs keep their login.
 3. Run `ha core check` and restart HA Core. Under **Settings → Devices & services
-   → Add integration**, search for **xLights Beacon**. Use
+   → Add integration**, search for **xLights for Tuya Beacon and Wi-Fi Lights**. Use
    `http://127.0.0.1:8099` for the local bridge. For a local app installed by
    the script, leave the token blank to reuse the app's token. For other
    installations, enter the bridge token.
@@ -60,7 +88,14 @@ to reach its original light controls once Home Assistant has discovered them.
    by a legacy automation are reserved during the import.
 5. Choose **Add lights**. Select an existing HA Wi-Fi light, enter an authorized
    P2 bulb manually, or link a Tuya developer project once and select bulbs.
+   For a Wi-Fi bulb such as a Tuya MR16, first make sure its existing HA light can be
+   controlled locally. [LocalTuya setup](https://github.com/rospogrigio/localtuya)
+
    If LocalTuya already has a linked project, select it to reuse that connection.
+   For a new cloud project, select the data center for the app account and link the
+   account using the app’s QR scanner. This step is optional for manual enrollment.
+   [Tuya developer project and app-account linking guide](https://developer.tuya.com/en/docs/iot/Platform_Configuration_smarthome?id=Kamcgamwoevrx)
+
    If the picker omits a paired bulb, choose **Find Tuya bulb by device ID**
    and enter its Virtual ID from **Device Information** in Tuya Smart.
    If the node address is missing, follow the timed discovery prompt, switch
@@ -74,6 +109,7 @@ to reach its original light controls once Home Assistant has discovered them.
    map** shows the controller and assignments to copy into xLights. Configure
    an E1.31 unicast controller there and give each bulb an RGB pixel. Future
    additions use the same wizard, including existing HA Wi-Fi entities.
+   [xLights Ethernet controller setup](https://manual.xlights.org/xlights/chapters/chapter-four-set-up/lighting-networks/ethernet-controller)
 
 During migration, continue to use the legacy automation's router ownership
 check if it already controls these bulbs. Claiming the same Wi-Fi light in
@@ -86,8 +122,7 @@ member lamps, and verify blackout and color individually on the physical
 lights. Only confirmed operations use group sends. Tuya cloud access is for
 setup; channel routing, MQTT and Bluetooth playback are local.
 
-**Rolling back a local upgrade.** Stop xLights output, disable the new xLights
-Beacon config entry, and stop the MQTT app before stopping the bridge. Stage
+**Rolling back a local upgrade.** Stop xLights output, disable the xLights integration entry, and stop the MQTT app before stopping the bridge. Stage
 the previous Bridge 0.4.0, MQTT 1.3.0 **and** frame component from the previous
 checkout under the same local slugs; rebuild both local apps and restart Core.
 Keep the existing app data volumes and the original YAML mappings. A local
@@ -99,9 +134,12 @@ through the new wizard remain in its private inventory for a later upgrade.
 
 ### Legacy manual installation
 
-1. Install the upstream bridge (0.3.2) on a Linux host with Bluetooth and follow its README to obtain
-   the lamp's Local Key and to train the beacon key (switch the lamp off and on once in the vendor app).
-2. Replace `tuya_beacon_bridge/bridge.py` with `bridge-patch/bridge.py` and restart the bridge.
+1. This older setup uses FinnGrndl’s 0.3.2 bridge on a Linux host with Bluetooth. Follow its
+   instructions to obtain the lamp's Local Key and train the Beacon key by switching the lamp off and on
+   in the vendor app. [Original bridge and training instructions](https://github.com/FinnGrndl/SunsetLampHATuyaBridge/tree/c8fff89e57ea54d77cfaf5f3c7939848c65570b9#installation)
+2. With the bridge stopped, copy the Python files from `bridge-patch/tuya_beacon_bridge/` into its installed
+   `tuya_beacon_bridge/` package. Also copy `management.py` to `http_api.py` in that package for the
+   original launcher. Copy `bridge-patch/LICENSE-upstream` alongside the package and restart the bridge.
 3. Further lamps: copy `bridge-patch/targets.example.json` to `/data/targets.json` and add one entry per
    lamp with its node ID, its Local Key and **its own `source_id`** (any unused 16-bit value, e.g. `7FFD`,
    `7FFC`, ...). To find a node ID, record `btmon` while the vendor app toggles that lamp and run
@@ -151,7 +189,10 @@ Bridge 0.4.0 and MQTT 1.3.0 can send a shared blackout or RGB cue to a provision
 Independently colored pixels keep their individual targets.
 [Tuya Beacon Mesh capabilities](https://developer.tuya.com/en/docs/iot-device-dev/bluetooth_software_map_beacon?id=Kc6i3c6r69ann)
 
-### xLights
+### Legacy xLights setup with YAML
+
+For new installations, follow the [guided setup for Home Assistant OS](#guided-setup-for-home-assistant-os).
+The steps below apply to installations that still use a YAML mapping and a cue automation.
 
 MQTT 1.2.0 can take one RGB snapshot from the locally merged sACN universe. The adapter sends the
 first waiting bulb immediately and takes one turn per changed bulb. New cues replace a bulb's queued
@@ -222,5 +263,8 @@ The bridge status shows `completed_group_commands` and `completed_advertisements
 
 ## License
 
-MIT, see `LICENSE`. `bridge-patch/bridge.py` is derived from the upstream project, also MIT -
-see `bridge-patch/LICENSE-upstream`.
+The project uses the [MIT license](LICENSE). The multi-lamp bridge includes FinnGrndl’s P2 protocol
+encoder and decoder, Linux Bluetooth advertising code, and package initializer from version 0.3.2.
+Its bridge controller is adapted from the same release. The guided install builds these files from this
+repository. Both app images include the notices for the code they distribute.
+[Bridge credits and MIT notice](bridge-patch/LICENSE-upstream) · [MQTT credits and MIT notice](mqtt/LICENSE).

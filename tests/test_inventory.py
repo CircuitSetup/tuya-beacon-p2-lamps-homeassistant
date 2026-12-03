@@ -1,6 +1,5 @@
-"""Exercise the bridge with the pinned upstream app on PYTHONPATH."""
+"""Exercise inventory management with the packaged Bluetooth bridge."""
 
-import importlib.util
 import http.client
 import json
 import sys
@@ -12,33 +11,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 
-BASE = importlib.util.find_spec("tuya_beacon_bridge")
-PATCH_PATH = Path(__file__).resolve().parents[1] / "bridge-patch"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge-patch"))
+from tuya_beacon_bridge import bridge as bridge_module
 
 
-@unittest.skipUnless(BASE, "requires the upstream bridge package from the HA add-on")
 class InventoryTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        import tuya_beacon_bridge
-
-        tuya_beacon_bridge.__path__.append(str(PATCH_PATH))
-        cls.addClassCleanup(tuya_beacon_bridge.__path__.remove, str(PATCH_PATH))
-        spec = importlib.util.spec_from_file_location(
-            "tuya_beacon_bridge.inventory_bridge_test", PATCH_PATH / "bridge.py"
-        )
-        cls.module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = cls.module
-        cls.addClassCleanup(sys.modules.pop, spec.name)
-        spec.loader.exec_module(cls.module)
-
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.directory = Path(directory.name)
 
     def bridge(self, **options):
-        return self.module.TuyaBeaconBridge(self.module.BridgeConfig.from_options(
+        return bridge_module.TuyaBeaconBridge(bridge_module.BridgeConfig.from_options(
             {"api_token": "t" * 24, "control_enabled": True, "repeat_count": 1, **options},
             self.directory,
         ))
@@ -126,7 +110,7 @@ class InventoryTests(unittest.TestCase):
             self.assertNotIn(secret, redacted)
         bridge = self.bridge()
         with patch.object(bridge.advertiser, "emit"), \
-                patch.object(self.module, "build_p2_frame", wraps=self.module.build_p2_frame) as build:
+                patch.object(bridge_module, "build_p2_frame", wraps=bridge_module.build_p2_frame) as build:
             for target in ("first", "second"):
                 bridge.command({"target": target, "raw_dps": "011100"})
         first, second = [call.kwargs for call in build.call_args_list]
@@ -180,7 +164,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.apply(bridge, "import", lamps=[first, side]), committed)
         bridge = self.bridge(**options)
         with patch.object(bridge.advertiser, "emit"), \
-                patch.object(self.module, "build_p2_frame", wraps=self.module.build_p2_frame) as build:
+                patch.object(bridge_module, "build_p2_frame", wraps=bridge_module.build_p2_frame) as build:
             bridge.command({"raw_dps": "011100"})
             bridge.command({"target": "old_side", "raw_dps": "011100"})
             bridge.command({"group": "paths", "members": ["pathlight1", "pathlight2"], "raw_dps": "011100"})
@@ -243,9 +227,9 @@ class InventoryTests(unittest.TestCase):
         lamp = self.beacon("first", 42)
         self.apply(bridge, "upsert", lamp=lamp)
         with patch.object(bridge.advertiser, "emit") as emit:
-            with self.assertRaises(self.module.NotReadyError):
+            with self.assertRaises(bridge_module.NotReadyError):
                 bridge.command({"target": "first", "raw_dps": "011100"})
-            with self.assertRaises(self.module.NotReadyError):
+            with self.assertRaises(bridge_module.NotReadyError):
                 bridge.inventory.identify({"lamp": self.beacon("second", 43)})
             emit.assert_not_called()
 

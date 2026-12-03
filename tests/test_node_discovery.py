@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge-patch"))
-from node_discovery import Candidate, NodeDiscovery, routing_header
+from tuya_beacon_bridge.node_discovery import Candidate, NodeDiscovery, routing_header
 
 
 def found(adapter, source, node, sequence):
@@ -34,29 +34,29 @@ class NodeDiscoveryTests(unittest.TestCase):
 
     def test_retains_completed_result_for_matching_session_for_two_minutes(self):
         scanner = NodeDiscovery(1)
-        with patch("node_discovery.threading.Thread"), patch("node_discovery.time.monotonic", return_value=0):
+        with patch("tuya_beacon_bridge.node_discovery.threading.Thread"), patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=0):
             session = scanner.request({"action": "start"})["session"]
         check = {"action": "check", "session": session}
 
         scanner.candidate.offer((100, 12, 52))
         scanner.candidate.offer((100, 12, 53))
-        with patch("node_discovery.time.monotonic", return_value=164.9):
+        with patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=164.9):
             self.assertEqual(scanner.request(check), {"state": "found", "node_id": 12})
             self.assertEqual(scanner.request({**check, "session": "different"}), {"state": "expired"})
         scanner.candidate.offer((101, 13, 1))
-        with patch("node_discovery.time.monotonic", return_value=164.9):
+        with patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=164.9):
             self.assertEqual(scanner.request(check), {"state": "ambiguous"})
-        with patch("node_discovery.time.monotonic", return_value=165):
+        with patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=165):
             self.assertEqual(scanner.request(check), {"state": "expired"})
 
     def test_empty_scan_expires_at_the_end_of_observation(self):
         scanner = NodeDiscovery(1)
-        with patch("node_discovery.threading.Thread"), patch("node_discovery.time.monotonic", return_value=0):
+        with patch("tuya_beacon_bridge.node_discovery.threading.Thread"), patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=0):
             session = scanner.request({"action": "start"})["session"]
         check = {"action": "check", "session": session}
-        with patch("node_discovery.time.monotonic", return_value=44.9):
+        with patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=44.9):
             self.assertEqual(scanner.request(check), {"state": "listening"})
-        with patch("node_discovery.time.monotonic", return_value=45):
+        with patch("tuya_beacon_bridge.node_discovery.time.monotonic", return_value=45):
             self.assertEqual(scanner.request(check), {"state": "expired"})
 
     def test_packet_returned_at_the_deadline_cannot_confirm_a_candidate(self):
@@ -64,8 +64,8 @@ class NodeDiscoveryTests(unittest.TestCase):
         scanner.session = "current"
         scanner.until = 45
         scanner.candidate.offer((100, 12, 52))
-        with patch("node_discovery.socket") as sockets, \
-                patch("node_discovery.time.monotonic", side_effect=[44.9, 45, 45]):
+        with patch("tuya_beacon_bridge.node_discovery.socket") as sockets, \
+                patch("tuya_beacon_bridge.node_discovery.time.monotonic", side_effect=[44.9, 45, 45]):
             sockets.socket.return_value.__enter__.return_value.recv.return_value = found(1, 100, 12, 53)
             scanner._headers("current")
         self.assertEqual(scanner.candidate.result(), {"state": "listening"})
@@ -73,7 +73,7 @@ class NodeDiscoveryTests(unittest.TestCase):
 
 class ScanSessionTests(unittest.IsolatedAsyncioTestCase):
     async def test_only_stops_discovery_started_by_this_client(self):
-        from node_discovery import scan_session
+        from tuya_beacon_bridge.node_discovery import scan_session
         calls = []
         async def call(method):
             calls.append(method)

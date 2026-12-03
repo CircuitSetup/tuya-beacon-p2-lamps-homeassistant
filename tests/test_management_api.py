@@ -1,28 +1,23 @@
 import http.client
-import importlib.util
 import json
 from pathlib import Path
 import sys
-import types
 from types import SimpleNamespace
 import threading
 import unittest
 from unittest.mock import Mock
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bridge-patch"))
+from tuya_beacon_bridge.management import BridgeHTTPServer
+
+
 class ManagementAPITests(unittest.TestCase):
     def setUp(self):
-        source = Path(__file__).resolve().parents[1] / "bridge-patch" / "management.py"
-        package = types.ModuleType("management_test_pkg")
-        package.__path__ = [str(source.parent)]
-        sys.modules[package.__name__] = package
-        spec = importlib.util.spec_from_file_location("management_test_pkg.management", source)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
         self.bridge = Mock()
         self.bridge.config = SimpleNamespace(api_token="test-only-secret", controller_index=0)
         self.bridge.inventory.snapshot.return_value = {"revision": 0, "lamps": []}
-        self.server = module.BridgeHTTPServer(("127.0.0.1", 0), self.bridge)
+        self.server = BridgeHTTPServer(("127.0.0.1", 0), self.bridge)
         self.thread = threading.Thread(target=self.server.serve_forever)
         self.thread.start()
         self.addCleanup(self.thread.join)

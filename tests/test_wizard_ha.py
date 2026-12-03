@@ -87,6 +87,20 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
         flow.context = {}
         return flow
 
+    async def test_display_name_migration_preserves_custom_titles_and_settings(self):
+        from custom_components.xlights_beacon import NAME, async_migrate_entry
+
+        original_data = dict(self.entry.data)
+        entry_id = self.entry.entry_id
+        for old, expected in [("xLights Beacon", NAME), ("Garden show", "Garden show")]:
+            with self.subTest(title=old):
+                self.hass.config_entries.async_update_entry(self.entry, title=old, minor_version=1)
+                self.assertTrue(await async_migrate_entry(self.hass, self.entry))
+                self.assertEqual(self.entry.title, expected)
+                self.assertEqual(self.entry.entry_id, entry_id)
+                self.assertEqual(self.entry.minor_version, 2)
+                self.assertEqual(self.entry.data, original_data)
+
     async def test_bulb_list_tracks_inventory_and_links_existing_controls(self):
         from homeassistant.helpers import device_registry as dr, entity_registry as er
         from custom_components.xlights_beacon.devices import sync_lamp_devices
@@ -344,6 +358,7 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
               patch.object(self.config_flow.loader, "async_get_integration", return_value=True)):
             result = await flow._connection("user", fields)
             self.assertEqual(result["type"], "create_entry")
+            self.assertEqual(result["title"], "xLights for Tuya Beacon and Wi-Fi Lights")
             self.assertEqual(result["data"]["bridge_url"], origin)
             for different in ("http://bridge.example:8099", "https://127.0.0.1:8099"):
                 result = await flow._connection("user", {**fields, "bridge_url": different})

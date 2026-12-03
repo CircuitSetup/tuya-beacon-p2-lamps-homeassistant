@@ -2,7 +2,7 @@
   "config": {
     "step": {
       "user": {
-        "title": "Connect xLights Beacon",
+        "title": "Connect xLights for Tuya Beacon and Wi-Fi Lights",
         "description": "Install the updated Beacon Bridge and Beacon MQTT apps and the Breina DMX integration, and configure MQTT in Home Assistant. The xLights controller address is usually this Home Assistant host's LAN IP. Leave the management token blank to use the known local bridge app when available.",
         "data": {
           "bridge_url": "Bridge URL",
@@ -38,14 +38,14 @@
       "conflict": "The inventory changed. Try again."
     },
     "abort": {
-      "already_configured": "xLights Beacon is already configured.",
+      "already_configured": "xLights for Tuya Beacon and Wi-Fi Lights is already configured.",
       "reconfigure_successful": "Controller connection updated."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "xLights Beacon",
+        "title": "xLights for Tuya Beacon and Wi-Fi Lights",
         "description": "Set up lights and manage the sACN channel assignments.",
         "menu_options": {
           "add_lights": "Add lights",
@@ -106,7 +106,7 @@
       },
       "cloud_reuse": {
         "title": "Reuse a LocalTuya developer project",
-        "description": "Select an existing linked LocalTuya project. Home Assistant will ask Tuya to validate the project before saving it for xLights Beacon.",
+        "description": "Select an existing linked LocalTuya project. Home Assistant will ask Tuya to validate the project before saving it for xLights for Tuya Beacon and Wi-Fi Lights.",
         "data": {
           "project": "Linked LocalTuya project"
         }

@@ -20,7 +20,7 @@ try:
 except ImportError:
     connection_schema = vol
 
-from . import DOMAIN
+from . import DOMAIN, NAME
 from .client import BridgeClient, BridgeError, bridge_origin
 from .cloud import CloudError, KNOWN_P2_PRODUCTS, REGIONS, TuyaCloud, lighting_device, valid_device_id
 from .frames import find_universe
@@ -105,6 +105,7 @@ class XlightsBeaconConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Create or reconfigure the sole controller connection."""
 
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     @callback
@@ -180,7 +181,7 @@ class XlightsBeaconConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 connection.setdefault("enable_entity", None)
                 if entry is not None:
                     return self.async_update_reload_and_abort(entry, data_updates=connection)
-                return self.async_create_entry(title="xLights Beacon", data=connection)
+                return self.async_create_entry(title=NAME, data=connection)
             defaults.update({key: value for key, value in user_input.items() if key != "bridge_token"})
         schema = connection_schema.Schema({connection_schema.Required("bridge_url"): TEXT,
                                            connection_schema.Optional("bridge_token"): PASSWORD,
