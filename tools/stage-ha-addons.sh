@@ -3,22 +3,29 @@
 set -eu
 
 src=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+mqtt_only=false
+if [ "${1:-}" = "--mqtt-only" ]; then
+    mqtt_only=true
+    shift
+fi
 root=${1:-/local_apps}
 if [ "$#" -eq 0 ] && [ ! -d "$root/tuya_beacon_p2_lamps" ]; then
     root=/addons
 fi
 bridge=$root/tuya_beacon_p2_lamps
 mqtt=$root/tuya_beacon_p2_mqtt
-for file in "$bridge/app/tuya_beacon_bridge/bridge.py" "$mqtt/beacon_mqtt.py" "$bridge/config.yaml" "$mqtt/config.yaml"; do
-    [ -f "$file" ] || { echo "Missing installed add-on file: $file" >&2; exit 1; }
-done
-for addon in "$bridge" "$mqtt"; do
+check_addon() {
+    addon=$1
     grep -Eq "^slug: [\"']?$(basename "$addon")[\"']?[[:space:]]*$" "$addon/config.yaml" || { echo "Unexpected slug in $addon" >&2; exit 1; }
-done
+    [ -f "$2" ] || { echo "Missing installed add-on file: $2" >&2; exit 1; }
+}
+check_addon "$mqtt" "$mqtt/beacon_mqtt.py"
 # Generate both manifests before replacing anything. Re-running is safe.
 stage=$(mktemp -d)
 trap 'rm -f "$stage/bridge.yaml" "$stage/mqtt.yaml"; rmdir "$stage"' EXIT
-awk '
+if [ "$mqtt_only" = false ]; then
+    check_addon "$bridge" "$bridge/app/tuya_beacon_bridge/bridge.py"
+    awk '
     /^version:/ {print "version: \"0.3.3\""; versions++; next}
     /^  repeat_count:/ {next}
     {print}
@@ -28,14 +35,17 @@ awk '
     }
     END {if (versions != 1 || schemas != 1 || defaults != 1) exit 1}
 ' "$bridge/config.yaml" > "$stage/bridge.yaml"
-awk '/^version:/ {print "version: \"1.1.0\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
+fi
+awk '/^version:/ {print "version: \"1.2.0\""; n++; next} {print} END {if(n != 1) exit 1}' "$mqtt/config.yaml" > "$stage/mqtt.yaml"
 
 install_file() {
     cp "$1" "$2.new"
     mv -f "$2.new" "$2"
 }
-install_file "$src/bridge-patch/bridge.py" "$bridge/app/tuya_beacon_bridge/bridge.py"
+if [ "$mqtt_only" = false ]; then
+    install_file "$src/bridge-patch/bridge.py" "$bridge/app/tuya_beacon_bridge/bridge.py"
+    install_file "$stage/bridge.yaml" "$bridge/config.yaml"
+fi
 install_file "$src/mqtt/beacon_mqtt.py" "$mqtt/beacon_mqtt.py"
-install_file "$stage/bridge.yaml" "$bridge/config.yaml"
 install_file "$stage/mqtt.yaml" "$mqtt/config.yaml"
-echo "Staged bridge 0.3.3 and MQTT 1.1.0. Reload the add-on store and update both installed add-ons."
+echo "Staged MQTT 1.2.0. Reload the add-on store and apply available updates."

@@ -77,6 +77,53 @@ a supported group command format. They could reduce airtime for shared cues such
 Independently colored pixels still need individual values.
 [Tuya Beacon Mesh capabilities](https://developer.tuya.com/en/docs/iot-device-dev/bluetooth_software_map_beacon?id=Kc6i3c6r69ann)
 
+### xLights
+
+MQTT 1.2.0 can take one RGB snapshot from the locally merged sACN universe. The adapter sends the
+first waiting bulb immediately and takes one turn per changed bulb. New cues replace a bulb's queued
+color. The output uses the existing bridge, pairing and repeat setting. A uniform eight-pixel change
+can still require eight Bluetooth transmissions.
+
+1. Stage MQTT with `sh tools/stage-ha-addons.sh --mqtt-only`, reload the HA add-on store, and update
+   the MQTT add-on. Copy `homeassistant/custom_components/xlights_beacon` into
+   `/config/custom_components/`. The component reads the merged input of
+   [Breina DMX v1.0.0-BETA.14](https://github.com/Breina/ha-artnet-led/tree/v1.0.0-BETA.14).
+2. In the existing fixture-to-light mapping, give each Bluetooth row its MQTT lamp ID and the first
+   channel of its RGB pixel. Channel numbers start at 1. Wi-Fi rows only need their original fields.
+
+   ```yaml
+   - trigger: state
+     entity_id: [light.xlights_pathlight1, light.pathlight1_beacon]
+     variables: {interval_ms: 800, beacon_id: pathlight1, start_channel: 1}
+   ```
+
+3. Add a Toggle helper named `input_boolean.xlights_beacon_frames`. Point the component at the
+   same mapping in `configuration.yaml`.
+
+   ```yaml
+   xlights_beacon:
+     universe: 1
+     enable_entity: input_boolean.xlights_beacon_frames
+     routes: !include xlights_tuya_bulbs.yaml
+   ```
+
+4. In the existing cue automation and immediately before each legacy worker sends a light command,
+   include this condition. Here `bulb` is the destination light entity ID from the mapping.
+
+   ```yaml
+   - condition: template
+     value_template: "{{ bulb not in (state_attr('xlights_beacon.router', 'entities') or []) }}"
+   ```
+
+5. Check configuration, restart Home Assistant, then turn the helper on. The
+   `entities` attribute of `xlights_beacon.router` lists the lights using frames. Turn the helper
+   off to return them to their original workers. Restart HA after changing the mapping.
+
+The frame output requires an active sACN source on all three channels of each pixel. A genuine
+black pixel turns the bulb off. When a source disappears, the service drops that pixel's pending
+cue and the bulb holds its last transmitted state. The frame topic is non-retained. After a restart
+the service requests the current live frame. Regular HA light controls remain available.
+
 ## License
 
 MIT, see `LICENSE`. `bridge-patch/bridge.py` is derived from the upstream project, also MIT -

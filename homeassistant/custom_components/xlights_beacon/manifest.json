@@ -1,0 +1,10 @@
+{
+  "domain": "xlights_beacon",
+  "name": "xLights Beacon frame output",
+  "after_dependencies": ["dmx"],
+  "codeowners": [],
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/CircuitSetup/tuya-beacon-p2-lamps-homeassistant#xlights",
+  "iot_class": "local_push",
+  "version": "1.0.0"
+}
