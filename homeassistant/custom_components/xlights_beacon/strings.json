@@ -307,8 +307,8 @@
         "description": "Continue to reload the latest inventory and review the affected assignment."
       },
       "continue_drafts": {
-        "title": "Find the address for {name}",
-        "description": "Choose how to supply the bulb’s Beacon node ID. {mesh}",
+        "title": "Find the bulb address",
+        "description": "Choose how to supply the Beacon node ID for {name}. {mesh}",
         "menu_options": {
           "discover_node": "Find the node near the bridge",
           "beacon": "Enter a provisioned node ID",

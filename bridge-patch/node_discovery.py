@@ -8,6 +8,10 @@ import threading
 import time
 
 
+SCAN_SECONDS = 45
+RESULT_GRACE_SECONDS = 120
+
+
 @asynccontextmanager
 async def scan_session(call):
     started = await call("StartDiscovery")
@@ -78,16 +82,22 @@ class NodeDiscovery:
                 self.session = secrets.token_urlsafe(16)
                 self.candidate = Candidate()
                 self.failed = False
-                self.until = time.monotonic() + 45
+                self.until = time.monotonic() + SCAN_SECONDS
                 threading.Thread(target=self._observe, args=(self.session,), daemon=True).start()
                 return {"session": self.session}
             if payload.get("action") != "check":
                 raise ValueError("Unknown discovery action")
-            if payload.get("session") != self.session or time.monotonic() >= self.until:
+            if payload.get("session") != self.session:
+                return {"state": "expired"}
+            now = time.monotonic()
+            result = self.candidate.result()
+            if now >= self.until:
+                if now < self.until + RESULT_GRACE_SECONDS and result["state"] in ("found", "ambiguous"):
+                    return result
                 return {"state": "expired"}
             if self.failed:
                 return {"state": "unavailable"}
-            return self.candidate.result()
+            return result
 
     def _observe(self, session):
         try:
@@ -117,18 +127,19 @@ class NodeDiscovery:
         try:
             with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as sock:
                 sock.bind((0xffff, getattr(socket, "HCI_CHANNEL_CONTROL", 3)))
-                sock.settimeout(0.5)
                 while True:
                     with self.lock:
-                        if session != self.session or time.monotonic() >= self.until:
+                        remaining = self.until - time.monotonic()
+                        if session != self.session or remaining <= 0:
                             return
+                    sock.settimeout(min(0.5, remaining))
                     try:
                         header = routing_header(sock.recv(65535), self.index)
                     except TimeoutError:
                         continue
                     if header:
                         with self.lock:
-                            if session == self.session:
+                            if session == self.session and time.monotonic() < self.until:
                                 self.candidate.offer(header)
         except (OSError, AttributeError):
             with self.lock:

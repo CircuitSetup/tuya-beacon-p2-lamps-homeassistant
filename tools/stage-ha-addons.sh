@@ -26,7 +26,7 @@ trap 'rm -f "$stage/bridge.yaml" "$stage/mqtt.yaml" "$stage/Dockerfile"; rmdir "
 if [ "$mqtt_only" = false ]; then
     check_addon "$bridge" "$bridge/app/tuya_beacon_bridge/bridge.py"
     awk '
-    /^version:/ {print "version: \"0.5.0\""; versions++; next}
+    /^version:/ {print "version: \"0.5.1\""; versions++; next}
     /^  repeat_count:/ {next}
     {print}
     /^  transmit_seconds:/ {

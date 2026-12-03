@@ -15,6 +15,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 import voluptuous as vol
 
+try:
+    import probatio as connection_schema
+except ImportError:
+    connection_schema = vol
+
 from . import DOMAIN
 from .client import BridgeClient, BridgeError, bridge_origin
 from .cloud import CloudError, KNOWN_P2_PRODUCTS, REGIONS, TuyaCloud, lighting_device, valid_device_id
@@ -177,16 +182,13 @@ class XlightsBeaconConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return self.async_update_reload_and_abort(entry, data_updates=connection)
                 return self.async_create_entry(title="xLights Beacon", data=connection)
             defaults.update({key: value for key, value in user_input.items() if key != "bridge_token"})
-        # Home Assistant's newer schema helper only sets suggestions on Probatio markers.
-        def hint(field):
-            return {"suggested_value": defaults[field]} if field in defaults else None
-
-        schema = vol.Schema({vol.Required("bridge_url", description=hint("bridge_url")): TEXT,
-                             vol.Optional("bridge_token"): PASSWORD,
-                             vol.Required("controller_host", description=hint("controller_host")): TEXT,
-                             vol.Required("universe", description=hint("universe")): UNIVERSE,
-                             vol.Optional("enable_entity", description=hint("enable_entity")): ENABLE})
-        return self.async_show_form(step_id=step, errors=errors, data_schema=schema)
+        schema = connection_schema.Schema({connection_schema.Required("bridge_url"): TEXT,
+                                           connection_schema.Optional("bridge_token"): PASSWORD,
+                                           connection_schema.Required("controller_host"): TEXT,
+                                           connection_schema.Required("universe"): UNIVERSE,
+                                           connection_schema.Optional("enable_entity"): ENABLE})
+        return self.async_show_form(step_id=step, errors=errors,
+                                    data_schema=self.add_suggested_values_to_schema(schema, defaults))
 
 
 class BeaconOptionsFlow(config_entries.OptionsFlow):
