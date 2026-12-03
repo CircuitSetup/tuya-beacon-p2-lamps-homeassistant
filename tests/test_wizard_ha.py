@@ -207,6 +207,74 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
             linked = await flow.async_step_cloud_reuse({"project": entry.entry_id})
         self.assertEqual(linked["step_id"], "cloud_lights")
         self.assertEqual(dict(self.entry.data["tuya_cloud"]), expected)
+        self.assertEqual(linked["data_schema"]({})["devices"], [])
+
+    async def test_device_id_draft_resumes_by_detail_without_broadening_the_account_list(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        lookups = []
+
+        async def detail(_cloud, device_id):
+            lookups.append(device_id)
+            return {"id": device_id, "name": "PathLight3", "category": "dj", "product_id": "unknown",
+                    "node_id": 42, "local_key": "a1b2c3d4e5f6g7h8", "beacon_key": "aa" * 16}
+
+        with (patch.object(self.config_flow.TuyaCloud, "device", detail),
+              patch.object(self.config_flow.TuyaCloud, "devices", side_effect=AssertionError("unexpected listing"))):
+            flow = self.flow()
+            await flow.async_step_init()
+            self.assertIn("cloud_id", (await flow.async_step_add_lights())["menu_options"])
+            result = await flow.async_step_cloud_id({"device_id": "device_three"})
+            self.assertEqual(result["step_id"], "beacon")
+            self.assertIn("confirmed_p2", result["data_schema"]({}))
+            stored = next((Path(self.temp.name) / ".storage").glob("xlights_beacon.drafts.*"))
+            draft = next(iter(json.loads(stored.read_text())["data"].values()))
+            self.assertNotIn("local_key", draft)
+            self.assertNotIn("beacon_key", draft)
+            self.assertNotIn("node_id", draft)
+            resumed = self.flow()
+            await resumed.async_step_init()
+            form = await resumed.async_step_continue_drafts()
+            rejected = await resumed.async_step_beacon(form["data_schema"]({}))
+            self.assertEqual(rejected["errors"], {"confirmed_p2": "confirm_p2"})
+        self.assertEqual(lookups, ["device_three", "device_three"])
+        self.assertEqual(self.requests, [])
+
+    async def test_forbidden_device_id_allows_a_manual_draft_without_more_vendor_calls(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        with (patch.object(self.config_flow.TuyaCloud, "device", side_effect=self.config_flow.CloudError) as lookup,
+              patch.object(self.config_flow.TuyaCloud, "devices", side_effect=AssertionError("unexpected listing"))):
+            flow = self.flow()
+            await flow.async_step_init()
+            menu = await flow.async_step_cloud_id({"device_id": "device_three"})
+            self.assertIn("cloud_id_manual", menu["menu_options"])
+            self.assertFalse(flow.queue)
+            await flow.async_step_cloud_id_manual()
+            resumed = self.flow()
+            await resumed.async_step_init()
+            await resumed.async_step_continue_drafts()
+            result = await resumed.async_step_beacon()
+            data = {"node_id": "002A", "local_key": "a1b2c3d4e5f6g7h8", "beacon_key": "aa" * 16,
+                    "confirmed_p2": True}
+            result = await resumed.async_step_beacon(result["data_schema"](data))
+            self.assertEqual(result["step_id"], "identify")
+            self.assertEqual(lookup.await_count, 1)
+
+    async def test_device_id_lookup_refuses_a_non_lighting_category(self):
+        self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
+            "region": "us", "access_id": "fixture", "access_secret": "fixture", "uid": "fixture",
+        }})
+        with patch.object(self.config_flow.TuyaCloud, "device", return_value={
+            "id": "outlet", "name": "Outlet", "category": "cz", "product_id": "unknown",
+        }):
+            flow = self.flow()
+            await flow.async_step_init()
+            result = await flow.async_step_cloud_id({"device_id": "outlet"})
+            self.assertEqual(result["errors"], {"device_id": "tuya_not_light"})
+            self.assertFalse(flow.queue)
 
     async def test_blank_initial_token_can_authorize_only_the_known_loopback_origin(self):
         flow = self.config_flow.XlightsBeaconConfigFlow()

@@ -9,6 +9,7 @@ from uuid import uuid4
 from homeassistant import config_entries, loader
 from homeassistant.components import network
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
@@ -16,10 +17,10 @@ import voluptuous as vol
 
 from . import DOMAIN
 from .client import BridgeClient, BridgeError, bridge_origin
-from .cloud import CloudError, KNOWN_P2_PRODUCTS, REGIONS, TuyaCloud
+from .cloud import CloudError, KNOWN_P2_PRODUCTS, REGIONS, TuyaCloud, lighting_device, valid_device_id
 from .frames import find_universe
 from .migration import migration_plan
-from .supervisor import async_local_app_token
+from .supervisor import DEFAULT_LISTEN_PORT, async_local_app_port, async_local_app_token
 from .wizard import channel_map, cloud_lamp_id, next_rgb_start, node_id, selected_drafts
 
 
@@ -115,20 +116,23 @@ class XlightsBeaconConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _connection(self, step, user_input, entry=None):
         errors = {}
-        defaults = {"bridge_url": "http://127.0.0.1:8099", "universe": 1}
+        defaults = {"bridge_url": f"http://127.0.0.1:{DEFAULT_LISTEN_PORT}", "universe": 1}
         if entry is not None:
             defaults.update({key: value for key, value in entry.data.items()
                              if key in {"bridge_url", "controller_host", "universe", "enable_entity"}})
-        elif self.hass.config.internal_url:
-            defaults["controller_host"] = urlsplit(self.hass.config.internal_url).hostname
         elif user_input is None:
+            if port := await async_local_app_port(self.hass):
+                defaults["bridge_url"] = f"http://127.0.0.1:{port}"
             try:
                 address = ip_address(await network.async_get_source_ip(self.hass))
-            except (ValueError, OSError):
+            except (HomeAssistantError, ValueError, OSError):
                 pass
             else:
-                if not address.is_loopback and not address.is_unspecified:
+                if address.version == 4 and not (address.is_loopback or address.is_unspecified or address.is_link_local
+                                                 or address.is_multicast or address.is_reserved):
                     defaults["controller_host"] = str(address)
+            if "controller_host" not in defaults and self.hass.config.internal_url:
+                defaults["controller_host"] = urlsplit(self.hass.config.internal_url).hostname
         if user_input is not None:
             connection = dict(user_input)
             token = connection.get("bridge_token", "").strip()
@@ -173,11 +177,16 @@ class XlightsBeaconConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     return self.async_update_reload_and_abort(entry, data_updates=connection)
                 return self.async_create_entry(title="xLights Beacon", data=connection)
             defaults.update({key: value for key, value in user_input.items() if key != "bridge_token"})
-        schema = vol.Schema({vol.Required("bridge_url"): TEXT, vol.Optional("bridge_token"): PASSWORD,
-                             vol.Required("controller_host"): TEXT, vol.Required("universe"): UNIVERSE,
-                             vol.Optional("enable_entity"): ENABLE})
-        return self.async_show_form(step_id=step, errors=errors,
-                                    data_schema=self.add_suggested_values_to_schema(schema, defaults))
+        # Home Assistant's newer schema helper only sets suggestions on Probatio markers.
+        def hint(field):
+            return {"suggested_value": defaults[field]} if field in defaults else None
+
+        schema = vol.Schema({vol.Required("bridge_url", description=hint("bridge_url")): TEXT,
+                             vol.Optional("bridge_token"): PASSWORD,
+                             vol.Required("controller_host", description=hint("controller_host")): TEXT,
+                             vol.Required("universe", description=hint("universe")): UNIVERSE,
+                             vol.Optional("enable_entity", description=hint("enable_entity")): ENABLE})
+        return self.async_show_form(step_id=step, errors=errors, data_schema=schema)
 
 
 class BeaconOptionsFlow(config_entries.OptionsFlow):
@@ -188,6 +197,7 @@ class BeaconOptionsFlow(config_entries.OptionsFlow):
         self.queue = []
         self.cloud_devices = None
         self.cloud_details = {}
+        self.manual_device_id = None
         self.pending = None
         self.record = None
         self.group_import = None
@@ -283,7 +293,7 @@ class BeaconOptionsFlow(config_entries.OptionsFlow):
         if self._localtuya_projects():
             menu.append("cloud_reuse")
         if self.config_entry.data.get("tuya_cloud"):
-            menu.insert(0, "cloud_lights")
+            menu[:0] = ["cloud_lights", "cloud_id"]
             menu.append("cloud_unlink")
         if self.queue:
             menu[:0] = ["continue_drafts", "discard_draft"]
@@ -377,7 +387,42 @@ class BeaconOptionsFlow(config_entries.OptionsFlow):
             drafts = selected_drafts(devices, user_input["devices"], active_ids)
             await self._drafts(add=drafts)
             return await self.async_step_continue_drafts()
-        return self._form("cloud_lights", {vol.Required("devices"): _select(candidates, True)})
+        return self._form("cloud_lights", {vol.Required("devices", default=list): _select(candidates, True)})
+
+    async def async_step_cloud_id(self, user_input=None):
+        errors = {}
+        device_id = ""
+        if user_input is not None:
+            device_id = user_input["device_id"].strip()
+            if not valid_device_id(device_id):
+                errors["device_id"] = "tuya_device_id"
+            elif cloud_lamp_id(device_id) in {row["id"] for row in self.snapshot["lamps"] + self.queue}:
+                errors["device_id"] = "tuya_already_queued"
+            else:
+                if self.cloud_details.get(device_id) is None:
+                    self.cloud_details.pop(device_id, None)
+                try:
+                    detail = await self._cloud_device(device_id)
+                except CloudError:
+                    self.manual_device_id = device_id
+                    return self.async_show_menu(step_id="cloud_id_unavailable", menu_options=[
+                        "cloud_id_manual", "cloud_id", "add_lights",
+                    ])
+                if lighting_device(detail):
+                    name = next((detail[field].strip() for field in ("custom_name", "name", "product_name")
+                                 if isinstance(detail.get(field), str) and detail[field].strip()), "Tuya bulb")
+                    return await self._queue_device_id(device_id, name, "device")
+                errors["device_id"] = "tuya_not_light"
+        return self._form("cloud_id", {vol.Required("device_id", default=device_id): TEXT}, errors)
+
+    async def async_step_cloud_id_manual(self, _input=None):
+        return await self._queue_device_id(self.manual_device_id, "Tuya bulb", "manual")
+
+    async def _queue_device_id(self, device_id, name, lookup):
+        await self._drafts(add=[{"id": cloud_lamp_id(device_id), "device_id": device_id, "name": name,
+                                 "lookup": lookup}])
+        self.manual_device_id = None
+        return await self.async_step_continue_drafts()
 
     async def async_step_manual(self, user_input=None):
         if user_input is not None and (name := user_input["name"].strip()):
@@ -392,22 +437,35 @@ class BeaconOptionsFlow(config_entries.OptionsFlow):
         return self._form("discard_draft", {vol.Required("id"): _select(
             {item["id"]: item["name"] for item in self.queue})})
 
-    async def _draft_device(self, draft):
-        if not draft.get("device_id"):
-            return {}
-        device_id = draft["device_id"]
-        device = next((row for row in await self._cloud_devices() if row["id"] == device_id), {})
-        if (device and device_id not in self.cloud_details
-                and (not _valid_local_key(device.get("local_key"))
-                     or (not self.snapshot.get("mesh_key_available") and not _device_beacon_key(device)))):
-            credentials = self.config_entry.data["tuya_cloud"]
+    async def _cloud_device(self, device_id):
+        credentials = self.config_entry.data.get("tuya_cloud")
+        if credentials and device_id not in self.cloud_details:
             try:
                 self.cloud_details[device_id] = await TuyaCloud(
                     async_get_clientsession(self.hass), credentials).device(device_id)
             except CloudError:
-                self.cloud_details[device_id] = {}
-        credentials = {key: value for key, value in self.cloud_details.get(device_id, {}).items() if value}
-        return {**device, **credentials}
+                self.cloud_details[device_id] = None
+        detail = self.cloud_details.get(device_id)
+        if detail is None:
+            raise CloudError
+        return detail
+
+    async def _draft_device(self, draft):
+        if not draft.get("device_id") or draft.get("lookup") == "manual":
+            return {}
+        device_id = draft["device_id"]
+        if draft.get("lookup") == "device":
+            detail = await self._cloud_device(device_id)
+            return detail if lighting_device(detail) else {}
+        device = next((row for row in await self._cloud_devices() if row["id"] == device_id), {})
+        if (device and (not _valid_local_key(device.get("local_key"))
+                        or (not self.snapshot.get("mesh_key_available") and not _device_beacon_key(device)))):
+            try:
+                detail = await self._cloud_device(device_id)
+            except CloudError:
+                return device
+            return {**device, **{key: value for key, value in detail.items() if value}}
+        return device
 
     async def async_step_continue_drafts(self, _input=None):
         active = {item["id"] for item in self.snapshot["lamps"]}
@@ -480,7 +538,8 @@ class BeaconOptionsFlow(config_entries.OptionsFlow):
         except CloudError:
             errors["base"] = "cloud_manual"
         supplied_node = self.node_candidate or node_id(source.get("node_id"))
-        unknown_p2 = draft.get("device_id") and source.get("product_id") not in KNOWN_P2_PRODUCTS
+        product_id = source.get("product_id")
+        unknown_p2 = draft.get("device_id") and (not isinstance(product_id, str) or product_id not in KNOWN_P2_PRODUCTS)
         device_mesh_key = _device_beacon_key(source)
         mesh_key_required = not self.snapshot.get("mesh_key_available") and not device_mesh_key
         if user_input is not None:

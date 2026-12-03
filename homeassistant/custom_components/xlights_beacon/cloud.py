@@ -21,6 +21,19 @@ REGIONS = {
     "sg": ("Singapore", "https://openapi-sg.iotbing.com"),
 }
 KNOWN_P2_PRODUCTS = {"fr2ztrki"}
+LIGHT_CATEGORIES = {"dj", "dd", "dc", "fwd", "xdd", "td", "tgq", "fsd"}
+
+
+def valid_device_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,57}", value) is not None
+
+
+def lighting_device(device):
+    category = device.get("category")
+    if category:
+        return isinstance(category, str) and category in LIGHT_CATEGORIES
+    product_id = device.get("product_id")
+    return isinstance(product_id, str) and product_id in KNOWN_P2_PRODUCTS
 
 
 class CloudError(Exception):
@@ -73,12 +86,13 @@ class TuyaCloud:
         return self.token
 
     async def device(self, device_id):
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,57}", device_id):
+        if not valid_device_id(device_id):
             raise CloudError
         result = await self._get(f"/v2.0/cloud/thing/{device_id}", token=await self._access_token())
         if not isinstance(result, dict) or result.get("id") != device_id:
             raise CloudError
-        return {key: result[key] for key in ("local_key", "node_id", "product_id", "beacon_key", "beaconKey")
+        return {key: result[key] for key in ("id", "name", "custom_name", "product_name", "product_id",
+                                             "category", "model", "local_key", "node_id", "beacon_key", "beaconKey")
                 if key in result}
 
     async def devices(self):
@@ -94,8 +108,7 @@ class TuyaCloud:
                 if not isinstance(device, dict):
                     continue
                 device_id = device.get("id")
-                if (isinstance(device_id, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,57}", device_id)
-                        and device.get("category") in {"dj", "dd", "dc", "fwd", "xdd", "td", "tgq", "fsd"}):
+                if valid_device_id(device_id) and lighting_device(device):
                     devices[device_id] = {field: device[field] for field in (
                         "id", "name", "product_name", "product_id", "model", "local_key", "node_id",
                         "beacon_key", "beaconKey") if field in device}

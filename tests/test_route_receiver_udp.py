@@ -29,6 +29,8 @@ class ReceiverUdpTests(unittest.IsolatedAsyncioTestCase):
                          "v1.0.0-BETA.14")
         sys.path.insert(0, str(breina))
         import custom_components
+        if str(breina / "custom_components") not in custom_components.__path__:
+            custom_components.__path__.append(str(breina / "custom_components"))
         custom_components.__path__.append(str(repo / "homeassistant/custom_components"))
         from custom_components.dmx.server.sacn_packet import SACN_PORT, SacnOptions, SacnPacket
         from custom_components.xlights_beacon import FrameRouter, LEGACY_DATA

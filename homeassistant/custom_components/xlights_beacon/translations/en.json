@@ -64,6 +64,7 @@
           "cloud_link": "Link or update a Tuya developer project",
           "cloud_reuse": "Reuse a linked LocalTuya project",
           "cloud_lights": "Choose bulbs from Tuya",
+          "cloud_id": "Find Tuya bulb by device ID",
           "cloud_unlink": "Unlink the Tuya project",
           "discard_draft": "Discard an unfinished bulb",
           "init": "Back to setup",
@@ -82,9 +83,25 @@
       },
       "cloud_lights": {
         "title": "Choose Tuya bulbs",
-        "description": "Select one or more bulbs you know use Tuya Beacon P2. A name or model from Tuya does not by itself establish protocol compatibility. For Wi-Fi bulbs, map the light entity from its Home Assistant integration.",
+        "description": "Select one or more bulbs you know use Tuya Beacon P2. If a bulb is missing, use Find Tuya bulb by device ID from Add lights. For Wi-Fi bulbs, map the light entity from its Home Assistant integration.",
         "data": {
           "devices": "Bulbs to set up"
+        }
+      },
+      "cloud_id": {
+        "title": "Find Tuya bulb by device ID",
+        "description": "Enter the bulb's Tuya device ID. The setup will ask your linked Tuya project for that device's details.",
+        "data": {
+          "device_id": "Tuya device ID"
+        }
+      },
+      "cloud_id_unavailable": {
+        "title": "Device details unavailable",
+        "description": "The linked Tuya project could not return this device's details. Check the device ID, or continue with the node ID and local key you have for the bulb.",
+        "menu_options": {
+          "cloud_id_manual": "Continue with manual pairing",
+          "cloud_id": "Try a device ID",
+          "add_lights": "Back to Add lights"
         }
       },
       "cloud_reuse": {
@@ -337,6 +354,9 @@
       "cloud_failed": "Tuya did not return the device list. Check the project permissions, data center, and linked account.",
       "cloud_manual": "Cloud device details are unavailable. Enter the provisioned values manually.",
       "no_cloud_lights": "No additional lighting devices were returned for this Tuya project.",
+      "tuya_device_id": "Enter a valid Tuya device ID.",
+      "tuya_already_queued": "This Tuya bulb already has an inventory entry or an unfinished draft.",
+      "tuya_not_light": "Tuya did not identify this device as a lighting product. Check the device ID.",
       "universe_full": "No RGB triplet is available in this universe. Choose another universe or free channels.",
       "node_needed": "Enter the device's four-digit hexadecimal Beacon node ID.",
       "local_key_needed": "Enter the 16-character device or group local key.",

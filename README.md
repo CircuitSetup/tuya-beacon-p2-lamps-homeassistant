@@ -27,7 +27,7 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 ### Guided setup for Home Assistant OS
 
 The setup wizard works with Bridge **0.5.0**, Beacon MQTT **1.4.0**, and the
-**xLights Beacon** integration **1.1.0**. The two apps share one inventory.
+**xLights Beacon** integration **1.1.1**. The two apps share one inventory.
 Adding a light takes effect while the apps and Home Assistant are running.
 
 1. From a checkout of this release in HA Terminal, run `sh tools/install-ha.sh`.
@@ -58,6 +58,8 @@ Adding a light takes effect while the apps and Home Assistant are running.
 5. Choose **Add lights**. Select an existing HA Wi-Fi light, enter an authorized
    P2 bulb manually, or link a Tuya developer project once and select bulbs.
    If LocalTuya already has a linked project, select it to reuse that connection.
+   If the picker omits a paired bulb, choose **Find Tuya bulb by device ID**
+   and enter its Virtual ID from **Device Information** in Tuya Smart.
    If the node address is missing, follow the timed discovery prompt, switch
    only that bulb off and on in Tuya Smart near the adapter, then check the result.
    A candidate address must pass the visible **Identify** test before saving.
