@@ -35,8 +35,8 @@ The lamps only listen; nothing comes back. State in Home Assistant is therefore 
 
 ### Guided setup for Home Assistant OS
 
-The setup wizard works with Bridge **0.5.2**, Beacon MQTT **1.4.1**, and the
-**xLights for Tuya Beacon and Wi-Fi Lights** integration **1.1.4**. The two apps share one inventory.
+The setup wizard works with Bridge **0.5.3**, Beacon MQTT **1.4.1**, and the
+**xLights for Tuya Beacon and Wi-Fi Lights** integration **1.1.6**. The two apps share one inventory.
 Adding a light takes effect while the apps and Home Assistant are running.
 Under **Settings → Devices & services → xLights for Tuya Beacon and Wi-Fi Lights**, each enrolled
 bulb shows its universe and RGB channels. Open a bulb and choose **Visit**
@@ -91,17 +91,21 @@ to reach its original light controls once Home Assistant has discovered them.
    the existing lamps and occupied channels before making changes. This keeps
    the existing MQTT entity IDs and bridge counters. Wi-Fi slots already driven
    by a legacy automation are reserved during the import.
-5. Choose **Add lights**. Select an existing HA Wi-Fi light, enter an authorized
-   P2 bulb manually, or link a Tuya developer project once and select bulbs.
-   For a Wi-Fi bulb such as a Tuya MR16, first make sure its existing HA light can be
-   controlled locally. [LocalTuya setup](https://github.com/rospogrigio/localtuya)
+5. Choose **Add lights**. For a Wi-Fi bulb such as a Tuya MR16, set it up in LocalTuya
+   or another Home Assistant integration, then choose **Map an existing Home Assistant light**.
+   For Beacon P2 bulbs, link a Tuya developer project to use the cloud picker or enter the
+   bulb's pairing details manually. [LocalTuya setup](https://github.com/rospogrigio/localtuya)
 
    If LocalTuya already has a linked project, select it to reuse that connection.
    For a new cloud project, select the data center for the app account and link the
    account using the app’s QR scanner. This step is optional for manual enrollment.
    [Tuya developer project and app-account linking guide](https://developer.tuya.com/en/docs/iot/Platform_Configuration_smarthome?id=Kamcgamwoevrx)
 
-   If the picker omits a paired bulb, choose **Find Tuya bulb by device ID**
+   The picker lists bulbs that the linked Tuya project identifies as Bluetooth. It uses
+   documented product IDs when Tuya omits the protocol and skips Wi-Fi bulbs and existing enrollments.
+   **Verify Beacon P2** indicates that the wizard needs you to confirm the bulb uses Beacon P2
+   before sending Identify.
+   If the picker omits an unconfigured Beacon P2 bulb, choose **Find Tuya bulb by device ID**
    and enter its Virtual ID from **Device Information** in Tuya Smart.
    If the node address is missing, follow the timed discovery prompt, switch
    only that bulb off and on in Tuya Smart near the adapter, then check the result.
