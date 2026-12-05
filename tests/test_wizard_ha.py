@@ -280,19 +280,25 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
 
         pair_key = "a1b2c3d4e5f6g7h8"
         self.pairing_fingerprints = {digest(b"abcdefghijklmnopqrstuvwx", pair_key.encode(), "sha256").hex()}
-        self.snapshot["lamps"] = [{"id": "pathlight2", "name": "Old garden name", "transport": "beacon"}]
+        self.snapshot["lamps"] = [
+            {"id": "pathlight2", "name": "Old garden name", "transport": "beacon"},
+            {"id": "tuya_installed", "name": "PathLight4", "transport": "beacon"},
+        ]
         flow = self.flow()
         await flow.async_step_init()
         flow.cloud_devices = [
-            {"id": "legacy", "name": "Renamed path light", "product_id": "fr2ztrki"},
-            {"id": "wifi", "name": "Front1", "product_id": "wifi-product"},
+            {"id": "legacy", "name": "Renamed path light", "product_id": "zwc6h0ut"},
+            {"id": "installed", "name": "PathLight4", "product_id": "zwc6h0ut"},
+            {"id": "wifi", "name": "PathLight6", "product_id": "xk5dxkj9rp1vu3xk", "category": "dj"},
             {"id": "new", "name": "New Beacon", "product_id": "fr2ztrki", "local_key": "1" * 16},
+            {"id": "pathlight5", "name": "PathLight5", "product_id": "zwc6h0ut", "category": "dj",
+             "local_key": "2" * 16},
         ]
         with patch.object(flow, "_cloud_device", return_value={"local_key": pair_key}):
             result = await flow.async_step_cloud_lights()
             choices = next(iter(result["data_schema"].schema.values())).config["options"]
-            self.assertEqual([choice["value"] for choice in choices], ["new"])
-            rejected = await flow.async_step_cloud_lights({"devices": ["legacy", "wifi"]})
+            self.assertEqual([choice["value"] for choice in choices], ["new", "pathlight5"])
+            rejected = await flow.async_step_cloud_lights({"devices": ["legacy", "installed", "wifi"]})
             self.assertEqual(rejected["step_id"], "cloud_lights")
             self.assertFalse(flow.queue)
         self.assertNotIn(pair_key, repr(self.requests))

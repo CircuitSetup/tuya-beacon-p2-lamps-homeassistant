@@ -20,7 +20,8 @@ REGIONS = {
     "in": ("India", "https://openapi.tuyain.com"),
     "sg": ("Singapore", "https://openapi-sg.iotbing.com"),
 }
-KNOWN_P2_PRODUCTS = {"fr2ztrki"}
+# Tuya lists the verified BRO-LEDBLE PathLights under zwc6h0ut.
+KNOWN_P2_PRODUCTS = {"fr2ztrki", "zwc6h0ut"}
 LIGHT_CATEGORIES = {"dj", "dd", "dc", "fwd", "xdd", "td", "tgq", "fsd"}
 
 
