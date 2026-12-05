@@ -31,6 +31,7 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
         self.snapshot = {"revision": 0, "managed": False, "lamps": [], "reservations": [], "groups": [],
                          "legacy_targets": [], "mesh_key_available": False}
         self.requests = []
+        self.pairing_fingerprints = set()
         app = web.Application()
         app.router.add_route("*", "/v1/{endpoint}", self.bridge)
         runner = web.AppRunner(app)
@@ -59,6 +60,8 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
             return web.json_response(self.snapshot)
         body = await request.json()
         self.requests.append((endpoint, body))
+        if endpoint == "match_pairings":
+            return web.json_response({"matches": sorted(self.pairing_fingerprints.intersection(body["fingerprints"]))})
         if endpoint == "node_discovery":
             if body == {"action": "start"}:
                 return web.json_response({"ok": True, "session": "test-session"})
@@ -264,13 +267,35 @@ class HomeAssistantWizardTests(unittest.IsolatedAsyncioTestCase):
 
         async def authorized(cloud):
             self.assertEqual(cloud.credentials, expected)
-            return [{"id": "newlight", "name": "New bulb"}]
+            return [{"id": "newlight", "name": "New bulb", "product_id": "fr2ztrki"}]
 
         with patch.object(self.config_flow.TuyaCloud, "devices", authorized):
             linked = await flow.async_step_cloud_reuse({"project": entry.entry_id})
         self.assertEqual(linked["step_id"], "cloud_lights")
         self.assertEqual(dict(self.entry.data["tuya_cloud"]), expected)
         self.assertEqual(linked["data_schema"]({})["devices"], [])
+
+    async def test_tuya_picker_only_offers_new_beacon_p2_bulbs(self):
+        from hmac import digest
+
+        pair_key = "a1b2c3d4e5f6g7h8"
+        self.pairing_fingerprints = {digest(b"abcdefghijklmnopqrstuvwx", pair_key.encode(), "sha256").hex()}
+        self.snapshot["lamps"] = [{"id": "pathlight2", "name": "Old garden name", "transport": "beacon"}]
+        flow = self.flow()
+        await flow.async_step_init()
+        flow.cloud_devices = [
+            {"id": "legacy", "name": "Renamed path light", "product_id": "fr2ztrki"},
+            {"id": "wifi", "name": "Front1", "product_id": "wifi-product"},
+            {"id": "new", "name": "New Beacon", "product_id": "fr2ztrki", "local_key": "1" * 16},
+        ]
+        with patch.object(flow, "_cloud_device", return_value={"local_key": pair_key}):
+            result = await flow.async_step_cloud_lights()
+            choices = next(iter(result["data_schema"].schema.values())).config["options"]
+            self.assertEqual([choice["value"] for choice in choices], ["new"])
+            rejected = await flow.async_step_cloud_lights({"devices": ["legacy", "wifi"]})
+            self.assertEqual(rejected["step_id"], "cloud_lights")
+            self.assertFalse(flow.queue)
+        self.assertNotIn(pair_key, repr(self.requests))
 
     async def test_device_id_draft_resumes_by_detail_without_broadening_the_account_list(self):
         self.hass.config_entries.async_update_entry(self.entry, data={**self.entry.data, "tuya_cloud": {
